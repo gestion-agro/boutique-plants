@@ -63,8 +63,8 @@ async function show() {
   const mem = tab !== dernierOnglet ? null : enCharge && memoire ? memoire : { ouverts: [...app.querySelectorAll('details[open] > summary')].map((x) => x.textContent), y: window.scrollY };
   dernierOnglet = tab; memoire = mem; enCharge = true;
   const restaurer = () => { enCharge = false; if (!mem) return; app.querySelectorAll('details > summary').forEach((x) => { if (mem.ouverts.includes(x.textContent)) x.parentElement.open = true; }); window.scrollTo(0, mem.y); };
-  app.replaceChildren(h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: (tab === k ? 'on' : '') + (TEL.includes(k) ? '' : ' pc'), onclick: () => { tab = k; show(); } }, l))),
-    !estAdmin() && h('p', { class: 'mut phone-note' }, 'Produits, clients, comptes, canaux, caisse, structure et fin de campagne sont disponibles sur ordinateur.'), body);
+  app.replaceChildren(...[h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: (tab === k ? 'on' : '') + (TEL.includes(k) ? '' : ' pc'), onclick: () => { tab = k; show(); } }, l))),
+    !estAdmin() && h('p', { class: 'mut phone-note' }, 'Produits, clients, comptes, canaux, caisse, structure et fin de campagne sont disponibles sur ordinateur.'), body].filter(Boolean));
   body.replaceChildren(h('p', { class: 'mut', role: 'status' }, 'Chargement…'));
   ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, canaux: canauxView, structure: structureView, campagne, journal: journalView, questionnaire: questionnaireView, mesventes: mesVentesView })[tab](body).then(restaurer).catch((e) => { enCharge = false; body.replaceChildren(h('p', { class: 'err' }, e.message)); });
 }
