@@ -28,6 +28,7 @@ header button{background:#ffffff1f;border-color:#fff5;color:#fff}
 .tag{font-size:.78rem;font-weight:700;background:var(--ac2);color:var(--ac);border-radius:99px;padding:2px 10px;align-self:flex-start}
 
 .price{font-weight:800;font-size:1.1rem;color:var(--ac)}.mut{color:var(--mut);font-size:.9rem}.err{color:var(--bad)}.ok{color:var(--ac)}
+.credit{border-top:1px solid var(--bd);margin-top:10px;padding:12px 16px;text-align:center;line-height:1.6;font-size:.85rem}.credit a{color:inherit}
 table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden}
 th{background:var(--ac2);font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--ac);white-space:nowrap}
 th,td{border-bottom:1px solid var(--bd);padding:8px 10px;text-align:left;font-size:.92rem}tr:hover td{background:#e9a93b12}
