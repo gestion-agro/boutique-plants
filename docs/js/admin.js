@@ -560,7 +560,9 @@ async function gerer(body) {
   return data;
 }
 function dialogue(titre, contenu, actions) {
-  const dlg = h('dialog'); const close = () => { dlg.close(); dlg.remove(); };
+  const dlg = h('dialog'); const close = () => dlg.close();
+  dlg.addEventListener('close', () => dlg.remove());           // Échap (natif) ou bouton Fermer : toujours nettoyé pareil
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });   // clic en dehors du cadre (sur le fond) = fermer
   dlg.append(h('h2', { style: 'margin-top:0' }, titre), contenu, h('div', { class: 'bar', style: 'margin-top:12px' }, actions(close), h('button', { type: 'button', onclick: close }, 'Fermer')));
   document.body.append(dlg); dlg.showModal(); return close;
 }
@@ -593,8 +595,9 @@ function renommerSecteur(s) {
       if (error) { msg.textContent = error.code === '23505' ? 'Ce secteur existe déjà dans cette catégorie.' : error.message; e.target.disabled = false; return; }
       noter('Secteur renommé', s.nom, '→ ' + n); close(); show(); } }, 'Enregistrer'));
 }
-function mdpMasse(ids, rows, emails) {
+function mdpMasse(ids, rows, emails, deselectionner) {
   if (!confirm(`Générer un nouveau mot de passe aléatoire pour ${ids.length} compte(s) ?\n\nLes mots de passe actuels cesseront de fonctionner immédiatement.`)) return;
+  deselectionner();
   const body = h('div', {}, h('p', {}, 'Génération…'));
   dialogue(`Nouveau mot de passe — ${ids.length} compte(s)`, body, () => '');
   (async () => {
@@ -662,7 +665,7 @@ async function comptes(box, keep) {
     if (!selection.size) { barre.replaceChildren(); return; }
     barre.replaceChildren(h('b', {}, `${selection.size} compte(s) sélectionné(s)`),
       h('button', { onclick: () => roleMasse([...selection]) }, 'Changer le rôle'),
-      h('button', { onclick: () => mdpMasse([...selection], rows, emails) }, 'Mot de passe aléatoire'),
+      h('button', { onclick: () => mdpMasse([...selection], rows, emails, deselectionner) }, 'Mot de passe aléatoire'),
       h('button', { onclick: async (e) => { e.target.disabled = true; const { error } = await sb.from('profiles').update({ actif: true }).in('id', [...selection]);
         if (error) { e.target.disabled = false; return alert(error.message); } noter('Comptes activés', '', `${selection.size} compte(s)`); show(); } }, 'Activer'),
       h('button', { onclick: async (e) => { e.target.disabled = true; const { error } = await sb.from('profiles').update({ actif: false }).in('id', [...selection]);
