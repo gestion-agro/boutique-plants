@@ -100,7 +100,7 @@ footer{color:var(--mut);font-size:.9rem}
 .stock-low{color:var(--tom);font-weight:600;font-size:.88rem}
 .step{display:inline-flex;align-items:center;border:1.5px solid var(--bd);border-radius:99px;overflow:hidden;background:var(--card)}
 .step button{border:none;border-radius:0;padding:6px 12px;background:none;font-size:1.1rem;line-height:1}
-.step input{width:44px;border:none;border-radius:0;text-align:center;padding:6px 0;-moz-appearance:textfield}
+.step input{width:44px;border:none;border-radius:0;text-align:center;padding:6px 0;appearance:textfield;-moz-appearance:textfield}
 .step input::-webkit-outer-spin-button,.step input::-webkit-inner-spin-button{appearance:none;margin:0}
 .card .add{width:100%;margin-top:10px;border-radius:99px;padding:10px}
 footer{border-top:1px solid var(--bd);margin-top:20px}
