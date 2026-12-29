@@ -582,6 +582,16 @@ function mdpCompte(r) {
         res.replaceChildren(choisi ? h('p', { class: 'ok' }, 'Mot de passe modifié. Il n\'est pas affiché : communiquez-le à la personne.') : h('div', {}, h('p', { class: 'ok' }, 'Mot de passe généré. À communiquer maintenant (affiché une seule fois) :'), h('p', { class: 'big', style: 'font-family:monospace;user-select:all' }, d.password))); }
       catch (x) { res.replaceChildren(h('p', { class: 'err' }, x.message)); e.target.disabled = false; } } }, 'Changer le mot de passe'));
 }
+function renommerSecteur(s) {
+  const nom = h('input', { value: s.nom, required: true, maxlength: 40 }), msg = h('p', { class: 'err' });
+  dialogue(`Renommer le secteur « ${s.categorie} › ${s.nom} »`,
+    h('div', {}, h('label', {}, 'Nom du secteur', nom), h('p', { class: 'mut' }, `Catégorie : ${s.categorie} (non modifiable ici — supprimez et recréez le secteur dans l\u2019autre catégorie si besoin).`), msg),
+    (close) => h('button', { class: 'pri', onclick: async (e) => { const n = nom.value.trim(); msg.textContent = '';
+      if (!n || n === s.nom) { close(); return; } e.target.disabled = true;
+      const { error } = await sb.from('secteurs').update({ nom: n }).eq('id', s.id);
+      if (error) { msg.textContent = error.code === '23505' ? 'Ce secteur existe déjà dans cette catégorie.' : error.message; e.target.disabled = false; return; }
+      noter('Secteur renommé', s.nom, '→ ' + n); close(); show(); } }, 'Enregistrer'));
+}
 function roleMasse(ids) {
   const sel = h('select', {}, ROLES_CHOIX().map(([v, l]) => h('option', { value: v }, l))), msg = h('p', { class: 'err' });
   dialogue(`Changer le rôle de ${ids.length} compte(s)`, h('div', {}, h('label', {}, 'Nouveau rôle', sel), msg),
@@ -794,7 +804,7 @@ async function attribBloc(cats) {
     if (error) { smsg.textContent = error.code === '23505' ? 'Ce secteur existe déjà dans cette catégorie.' : error.message; return; } noter('Secteur créé', nom, sform.scat.value); notif('Secteur ajouté'); show(); } },
     h('label', {}, 'Catégorie', h('select', { name: 'scat' }, cats.map((c) => h('option', { value: c.nom }, c.nom)))), h('label', {}, 'Nouveau secteur', h('input', { name: 'snom', required: true, maxlength: 40, placeholder: 'ex. Fleurs 1' })), h('button', { class: 'pri' }, 'Ajouter le secteur'));
   const slist = SECT.map((s) => h('span', { class: 'chip' }, `${s.categorie} › ${s.nom}`,
-    h('button', { 'aria-label': 'Renommer', onclick: async () => { const n = prompt('Nouveau nom du secteur :', s.nom); if (!n || !n.trim() || n.trim() === s.nom) return; const { error } = await sb.from('secteurs').update({ nom: n.trim() }).eq('id', s.id); if (error) return notif(error.message); noter('Secteur renommé', s.nom, '→ ' + n.trim()); show(); } }, '✏️'),
+    h('button', { 'aria-label': 'Renommer', onclick: () => renommerSecteur(s) }, '✏️'),
     h('button', { class: 'bad', 'aria-label': 'Supprimer', onclick: async () => { if (!confirm(`Supprimer le secteur « ${s.nom} » ? Ses produits restent dans la catégorie, sans secteur.`)) return; const { error } = await sb.from('secteurs').delete().eq('id', s.id); if (error) return notif(error.message); noter('Secteur supprimé', s.nom, s.categorie); show(); } }, '✕')));
   return h('details', { class: 'panel' }, h('summary', {}, h('b', {}, 'Secteurs et attribution aux BTSA 2')),
     h('p', { class: 'mut' }, 'Un secteur est une sous-catégorie interne (ex. Fleurs 1, Fleurs 2…) : les clients ne voient que la catégorie. Un BTSA 2 ne voit, ne crée et ne modifie que les produits de ses secteurs (ou de ses catégories entières) et ne voit que leurs ventes.'),
