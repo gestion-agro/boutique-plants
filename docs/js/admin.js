@@ -588,14 +588,22 @@ async function comptes(box, keep) {
   const res = h('div', {}, ...(keep || []));
   const go = async () => {
     const users = ta.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [prenom, nom, email] = l.split(/[;,\t]/).map((x) => x.trim()); return { prenom, nom, email, role: role.value }; });
-    if (!users.length) return; res.textContent = 'Création…';
-    const { data, error } = await sb.functions.invoke('create-user', { body: { users } });
-    if (error) { res.replaceChildren(h('p', { class: 'err' }, await fnError(error))); return; }
-    const l = data.results;
-    noter('Comptes créés', role.value === 'prof' ? 'professeurs' : 'élèves', l.filter((r) => !r.error).map((r) => r.email).join(', '));
-    const out = [h('p', { class: 'ok' }, 'À imprimer / copier maintenant : les mots de passe ne seront plus affichés.'),
-      h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Mot de passe / erreur'].map((x) => h('th', {}, x))), l.map((r) => h('tr', {}, h('td', {}, `${r.prenom || ''} ${r.nom || ''}`), h('td', {}, r.email), h('td', { class: r.error ? 'err' : '' }, r.error || r.password)))),
-      h('button', { onclick: () => download('comptes.csv', toCSV(l.map((r) => ({ prenom: r.prenom, nom: r.nom, email: r.email, mot_de_passe: r.password || '', erreur: r.error || '' })))) }, 'Télécharger CSV')];
+    if (!users.length) return;
+    const TAILLE = 3, l = [];   // paquets volontairement petits : une création de compte prend du temps (API auth + hachage),
+    let panne = '';             // et un trop gros paquet dans un seul appel peut dépasser la limite d'exécution de la fonction
+    for (let i = 0; i < users.length; i += TAILLE) {
+      res.textContent = `Création… (${Math.min(i + TAILLE, users.length)}/${users.length})`;
+      try {
+        const { data, error } = await sb.functions.invoke('create-user', { body: { users: users.slice(i, i + TAILLE) } });
+        if (error) { panne = await fnError(error); break; }
+        l.push(...data.results);
+      } catch (x) { panne = x.message; break; }
+    }
+    if (l.length) noter('Comptes créés', role.value === 'prof' ? 'professeurs' : 'élèves', l.filter((r) => !r.error).map((r) => r.email).join(', '));
+    const out = [panne ? h('p', { class: 'err' }, `Arrêté en cours de route (${panne}). Les comptes ci-dessous sont bien créés : recollez le reste de la liste pour continuer.`) : false,
+      l.length ? h('p', { class: 'ok' }, 'À imprimer / copier maintenant : les mots de passe ne seront plus affichés.') : false,
+      l.length ? h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Mot de passe / erreur'].map((x) => h('th', {}, x))), l.map((r) => h('tr', {}, h('td', {}, `${r.prenom || ''} ${r.nom || ''}`), h('td', {}, r.email), h('td', { class: r.error ? 'err' : '' }, r.error || r.password)))) : false,
+      l.length ? h('button', { onclick: () => download('comptes.csv', toCSV(l.map((r) => ({ prenom: r.prenom, nom: r.nom, email: r.email, mot_de_passe: r.password || '', erreur: r.error || '' })))) }, 'Télécharger CSV') : false];
     comptes(box, out).catch((x) => res.replaceChildren(h('p', { class: 'err' }, x.message)));
   };
   const cols = [
