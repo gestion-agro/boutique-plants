@@ -277,8 +277,8 @@ function editProduit(p) {
 }
 // ---------- TABLEAUX TRIABLES : en-tête fixe, tri et filtre par colonne ----------
 const DT = {};   // tri et filtres conservés quand on recharge la page
-function dataTable(id, cols, rows, defaults = {}) {
-  const st = DT[id] ??= { sort: null, dir: 1, f: { ...defaults } };
+function dataTable(id, cols, rows, defaults = {}, triDefaut = null) {
+  const st = DT[id] ??= { sort: triDefaut?.sort ?? null, dir: triDefaut?.dir ?? 1, f: { ...defaults } };
   const val = (c, r) => (c.get ? c.get(r) : r[c.key]);
   const info = h('div', { class: 'dt-info' }), tb = h('tbody'), arrows = {};
   const draw = () => {
@@ -593,6 +593,24 @@ function renommerSecteur(s) {
       if (error) { msg.textContent = error.code === '23505' ? 'Ce secteur existe déjà dans cette catégorie.' : error.message; e.target.disabled = false; return; }
       noter('Secteur renommé', s.nom, '→ ' + n); close(); show(); } }, 'Enregistrer'));
 }
+function mdpMasse(ids, rows, emails) {
+  if (!confirm(`Générer un nouveau mot de passe aléatoire pour ${ids.length} compte(s) ?\n\nLes mots de passe actuels cesseront de fonctionner immédiatement.`)) return;
+  const body = h('div', {}, h('p', {}, 'Génération…'));
+  dialogue(`Nouveau mot de passe — ${ids.length} compte(s)`, body, () => '');
+  (async () => {
+    const resultats = [];
+    for (const [k, id] of ids.entries()) {
+      body.replaceChildren(h('p', {}, `Génération… (${k + 1}/${ids.length})`));
+      const r = rows.find((x) => x.id === id) || {};
+      try { const d = await gerer({ action: 'reset_password', user_id: id }); resultats.push({ prenom: r.prenom || '', nom: r.nom || '', email: emails[id] || '', password: d.password }); }
+      catch (x) { resultats.push({ prenom: r.prenom || '', nom: r.nom || '', email: emails[id] || '', erreur: x.message }); }
+    }
+    body.replaceChildren(h('p', { class: 'ok' }, 'À imprimer / copier maintenant : les mots de passe ne seront plus affichés.'),
+      h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Mot de passe / erreur'].map((x) => h('th', {}, x))),
+        resultats.map((r) => h('tr', {}, h('td', {}, `${r.prenom} ${r.nom}`), h('td', {}, r.email), h('td', { class: r.erreur ? 'err' : '' }, r.erreur || r.password)))),
+      h('button', { onclick: () => download('mots_de_passe.csv', toCSV(resultats.map((r) => ({ prenom: r.prenom, nom: r.nom, email: r.email, mot_de_passe: r.password || '', erreur: r.erreur || '' })))) }, 'Télécharger CSV'));
+  })();
+}
 function roleMasse(ids) {
   const sel = h('select', {}, ROLES_CHOIX().map(([v, l]) => h('option', { value: v }, l))), msg = h('p', { class: 'err' });
   dialogue(`Changer le rôle de ${ids.length} compte(s)`, h('div', {}, h('label', {}, 'Nouveau rôle', sel), msg),
@@ -644,6 +662,7 @@ async function comptes(box, keep) {
     if (!selection.size) { barre.replaceChildren(); return; }
     barre.replaceChildren(h('b', {}, `${selection.size} compte(s) sélectionné(s)`),
       h('button', { onclick: () => roleMasse([...selection]) }, 'Changer le rôle'),
+      h('button', { onclick: () => mdpMasse([...selection], rows, emails) }, 'Mot de passe aléatoire'),
       h('button', { onclick: async (e) => { e.target.disabled = true; const { error } = await sb.from('profiles').update({ actif: true }).in('id', [...selection]);
         if (error) { e.target.disabled = false; return alert(error.message); } noter('Comptes activés', '', `${selection.size} compte(s)`); show(); } }, 'Activer'),
       h('button', { onclick: async (e) => { e.target.disabled = true; const { error } = await sb.from('profiles').update({ actif: false }).in('id', [...selection]);
@@ -668,7 +687,7 @@ async function comptes(box, keep) {
     { key: 'role', label: 'Rôle', type: 'select', get: (r) => ROLE[r.role] || r.role },
     { key: 'actif', label: 'Actif', type: 'select', get: (r) => (r.actif ? 'oui' : 'non'), render: (r) => h('input', { type: 'checkbox', checked: r.actif, disabled: r.id === me.id, onchange: async (e) => { const { error } = await sb.from('profiles').update({ actif: e.target.checked }).eq('id', r.id); if (error) alert(error.message); else r.actif = e.target.checked; } }) },
     { key: 'act', label: '', sort: false, filter: false, render: (r) => (!STUD.includes(r.role) && !estAdmin() && r.id !== me.id ? h('span', { class: 'mut' }, 'réservé à l\'admin') : h('span', {}, h('button', { onclick: () => editCompte(r, emails[r.id]) }, 'Modifier'), h('button', { onclick: () => mdpCompte(r) }, 'Mot de passe'), r.id !== me.id && h('button', { class: 'bad', onclick: () => supprCompte(r) }, 'Supprimer'))) }];
-  table = dataTable('comptes', cols, rows);
+  table = dataTable('comptes', cols, rows, {}, { sort: 'nom' });
   box.replaceChildren(h('div', { class: 'panel' }, h('h2', {}, 'Créer des comptes en lot'), h('div', { class: 'bar' }, role), ta, h('div', { class: 'bar' }, h('button', { class: 'pri', onclick: go }, 'Créer les comptes')), res),
     emailErr && h('p', { class: 'err' }, emailErr), barre, table);
 }
