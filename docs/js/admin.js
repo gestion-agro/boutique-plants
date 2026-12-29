@@ -772,26 +772,27 @@ async function attribBloc(cats) {
   const bt = must(await sb.from('profiles').select('id,prenom,nom,actif').eq('role', 'btsa2').eq('supprime', false).order('nom'));
   const pc = must(await sb.from('profil_categories').select('profile_id,categorie')), ps = must(await sb.from('profil_secteurs').select('profile_id,secteur_id'));
   const a = new Set([...pc.map((x) => x.profile_id + '|c|' + x.categorie), ...ps.map((x) => x.profile_id + '|s|' + x.secteur_id)]);
-  const coche = (b, type, val, libelle) => h('label', { style: 'display:inline-flex;flex-direction:row;gap:4px;align-items:center;margin-right:14px' },
+  const coche = (b, type, val, libelle) => h('label', { style: 'display:inline-flex;flex-direction:row;gap:4px;align-items:center' },
     h('input', { type: 'checkbox', checked: a.has(`${b.id}|${type}|${val}`), onchange: async (e) => {
       const t = type === 'c' ? 'profil_categories' : 'profil_secteurs', cle = type === 'c' ? 'categorie' : 'secteur_id', on = e.target.checked;
       const r = on ? await sb.from(t).insert({ profile_id: b.id, [cle]: val }) : await sb.from(t).delete().eq('profile_id', b.id).eq(cle, val);
       if (r.error) { e.target.checked = !on; notif(r.error.message); return; }
       noter(on ? 'Attribué à un BTSA 2' : 'Retiré à un BTSA 2', `${b.prenom} ${b.nom}`, libelle); notif('Enregistré'); } }), libelle);
   const ligne = (b) => h('tr', {}, h('td', {}, `${b.prenom || ''} ${b.nom || ''}`.trim() + (b.actif ? '' : ' (désactivé)')),
-    h('td', {}, cats.map((c) => coche(b, 'c', c.nom, `${c.icone || ''} ${c.nom} (toute la catégorie)`)), SECT.map((s) => coche(b, 's', s.id, `${s.categorie} › ${s.nom}`))));
+    h('td', {}, h('div', { class: 'attrib-cats' }, cats.map((c) => coche(b, 'c', c.nom, `${c.icone || ''} ${c.nom} (toute la catégorie)`))),
+      SECT.length ? h('div', { class: 'attrib-sect' }, SECT.map((s) => coche(b, 's', s.id, `${s.categorie} › ${s.nom}`))) : ''));
   // gestion des secteurs
   const smsg = h('p', { class: 'err' });
-  const sform = h('form', { class: 'bar', onsubmit: async (e) => { e.preventDefault(); const nom = sform.snom.value.trim(); if (!nom) return;
+  const sform = h('form', { class: 'bar', style: 'align-items:flex-end', onsubmit: async (e) => { e.preventDefault(); const nom = sform.snom.value.trim(); if (!nom) return;
     const { error } = await sb.from('secteurs').insert({ categorie: sform.scat.value, nom });
     if (error) { smsg.textContent = error.code === '23505' ? 'Ce secteur existe déjà dans cette catégorie.' : error.message; return; } noter('Secteur créé', nom, sform.scat.value); notif('Secteur ajouté'); show(); } },
     h('label', {}, 'Catégorie', h('select', { name: 'scat' }, cats.map((c) => h('option', { value: c.nom }, c.nom)))), h('label', {}, 'Nouveau secteur', h('input', { name: 'snom', required: true, maxlength: 40, placeholder: 'ex. Fleurs 1' })), h('button', { class: 'pri' }, 'Ajouter le secteur'));
-  const slist = SECT.map((s) => h('span', { style: 'display:inline-flex;gap:4px;align-items:center;margin:2px 10px 2px 0' }, `${s.categorie} › ${s.nom}`,
+  const slist = SECT.map((s) => h('span', { class: 'chip' }, `${s.categorie} › ${s.nom}`,
     h('button', { 'aria-label': 'Renommer', onclick: async () => { const n = prompt('Nouveau nom du secteur :', s.nom); if (!n || !n.trim() || n.trim() === s.nom) return; const { error } = await sb.from('secteurs').update({ nom: n.trim() }).eq('id', s.id); if (error) return notif(error.message); noter('Secteur renommé', s.nom, '→ ' + n.trim()); show(); } }, '✏️'),
     h('button', { class: 'bad', 'aria-label': 'Supprimer', onclick: async () => { if (!confirm(`Supprimer le secteur « ${s.nom} » ? Ses produits restent dans la catégorie, sans secteur.`)) return; const { error } = await sb.from('secteurs').delete().eq('id', s.id); if (error) return notif(error.message); noter('Secteur supprimé', s.nom, s.categorie); show(); } }, '✕')));
   return h('details', { class: 'panel' }, h('summary', {}, h('b', {}, 'Secteurs et attribution aux BTSA 2')),
     h('p', { class: 'mut' }, 'Un secteur est une sous-catégorie interne (ex. Fleurs 1, Fleurs 2…) : les clients ne voient que la catégorie. Un BTSA 2 ne voit, ne crée et ne modifie que les produits de ses secteurs (ou de ses catégories entières) et ne voit que leurs ventes.'),
-    sform, smsg, slist.length ? h('div', {}, slist) : h('p', { class: 'mut' }, 'Aucun secteur pour le moment.'),
+    sform, smsg, slist.length ? h('div', { class: 'sect-list' }, slist) : h('p', { class: 'mut' }, 'Aucun secteur pour le moment.'),
     bt.length ? h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, h('th', {}, 'BTSA 2'), h('th', {}, 'Peut gérer')), bt.map(ligne))) : h('p', { class: 'mut' }, 'Aucun compte BTSA 2 pour le moment (onglet Comptes, rôle « BTSA 2 »).'));
 }
 

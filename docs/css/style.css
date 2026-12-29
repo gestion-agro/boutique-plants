@@ -66,6 +66,12 @@ footer{color:var(--mut);font-size:.9rem}
 .dt th input,.dt th select{width:100%;min-width:70px;padding:4px 6px;font-size:.82rem;margin-top:5px;border-radius:8px;font-weight:400;text-transform:none;letter-spacing:0}
 .dt td{vertical-align:middle}.dt .num{text-align:right}.dt .center{text-align:center}.dt th.center{vertical-align:middle}.dt th.center .lab{justify-content:center}
 .barre-masse{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;background:var(--card);border:1px solid var(--bd);border-radius:99px;padding:10px 18px;box-shadow:0 10px 30px #0004;z-index:7;max-width:92vw}
+.sect-list{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
+.chip{display:inline-flex;align-items:center;gap:2px;background:var(--ac2);color:var(--ac);border-radius:99px;padding:6px 4px 6px 14px;font-size:.88rem;font-weight:600}
+.chip button{border:none;background:none;color:inherit;padding:4px 8px;font-size:.9em;line-height:1;border-radius:99px;font-weight:400}
+.chip button:hover{background:#0002;box-shadow:none}
+.attrib-cats{display:flex;flex-wrap:wrap;gap:4px 16px;font-weight:600}
+.attrib-sect{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--bd);color:var(--mut);font-size:.88rem;font-weight:400}
 .dt-info{color:var(--mut);font-size:.88rem;margin:4px 0 8px}
 .prep-ok{background:#2f6b3f1c}.prep-ko{background:#b4402b1c}
 .prepbanner{background:var(--gold);color:#2b1f00;border-radius:12px;padding:10px 14px;margin-bottom:14px;font-weight:600}
