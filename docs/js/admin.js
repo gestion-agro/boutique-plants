@@ -42,11 +42,21 @@ function loginView() {
   app.replaceChildren(f);
 }
 
-let dernierOnglet = null, memoire = null, enCharge = false;
+let dernierOnglet = null, memoire = null, enCharge = false, corps = null, showGen = 0;
+// `corps` est le conteneur du contenu d'un onglet : on le garde d'un appel de show() à l'autre au lieu d'en
+// recréer un vide à chaque fois, pour que l'ancien contenu reste visible pendant qu'on charge le nouveau en
+// arrière-plan (sur un scratch détaché du DOM) ; l'échange ne se fait qu'une fois le nouveau contenu prêt.
 async function show() {
-  const body = h('div');
+  if (!corps) corps = h('div');
+  const monGen = ++showGen;   // annule les réponses d'un chargement précédent plus lent qu'un clic plus récent
   const { data: pend } = await sb.from('commandes').select('id').eq('prepare_par', me.id).is('prepare_fin', null).eq('statut', 'validee').limit(1);
-  if (pend && pend.length) { app.replaceChildren(body); return prepScreen(body, pend[0]).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message))); }
+  if (monGen !== showGen) return;
+  if (pend && pend.length) {
+    if (app.firstChild !== corps || app.children.length !== 1) app.replaceChildren(corps);
+    const scratch = h('div');
+    return prepScreen(scratch, pend[0]).then(() => { if (monGen === showGen) corps.replaceChildren(...scratch.childNodes); })
+      .catch((e) => { if (monGen === showGen) corps.replaceChildren(h('p', { class: 'err' }, e.message)); });
+  }
   let tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['produits', 'Produits'], ['stock', 'Stock'], ['creneaux', 'Retraits'], ['canaux', 'Canaux'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
   if (estBtsa2()) tabs = [['produits', 'Mes produits'], ['stock', 'Stock'], ['mesventes', 'Mes ventes']];
   else {
@@ -59,14 +69,18 @@ async function show() {
   const TEL = estAdmin() ? tabs.map((t) => t[0]) : estBtsa2() ? ['produits', 'stock', 'mesventes'] : ['commandes', 'stock', 'creneaux'];   // l'administrateur a tous les onglets sur téléphone   // onglets gardés sur téléphone ; les autres : ordinateur uniquement
   if (matchMedia('(max-width:700px)').matches && !TEL.includes(tab)) tab = tabs[0][0];
   // après une action (ajout, modification…), la page se recharge : on garde les volets ouverts et la position, sauf si on change d'onglet
-  // si un rechargement est déjà en cours (page momentanément vide), on reprend ce qui avait été mémorisé au lieu de lire une position faussée
-  const mem = tab !== dernierOnglet ? null : enCharge && memoire ? memoire : { ouverts: [...app.querySelectorAll('details[open] > summary')].map((x) => x.textContent), y: window.scrollY };
+  // si un rechargement est déjà en cours, on reprend ce qui avait été mémorisé au lieu de lire une position faussée
+  const mem = tab !== dernierOnglet ? null : enCharge && memoire ? memoire : { ouverts: [...corps.querySelectorAll('details[open] > summary')].map((x) => x.textContent), y: window.scrollY };
   dernierOnglet = tab; memoire = mem; enCharge = true;
-  const restaurer = () => { enCharge = false; if (!mem) return; app.querySelectorAll('details > summary').forEach((x) => { if (mem.ouverts.includes(x.textContent)) x.parentElement.open = true; }); window.scrollTo(0, mem.y); };
+  corps.classList.add('charge-fond');   // légère estompe : le contenu précédent reste affiché, pas de page vide
+  const restaurer = () => { if (monGen !== showGen) return; enCharge = false; corps.classList.remove('charge-fond');
+    if (!mem) return; corps.querySelectorAll('details > summary').forEach((x) => { if (mem.ouverts.includes(x.textContent)) x.parentElement.open = true; }); window.scrollTo(0, mem.y); };
   app.replaceChildren(...[h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: (tab === k ? 'on' : '') + (TEL.includes(k) ? '' : ' pc'), onclick: () => { tab = k; show(); } }, l))),
-    !estAdmin() && h('p', { class: 'mut phone-note' }, 'Produits, clients, comptes, canaux, caisse, structure et fin de campagne sont disponibles sur ordinateur.'), body].filter(Boolean));
-  body.replaceChildren(h('p', { class: 'mut', role: 'status' }, 'Chargement…'));
-  ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, canaux: canauxView, structure: structureView, campagne, journal: journalView, questionnaire: questionnaireView, mesventes: mesVentesView })[tab](body).then(restaurer).catch((e) => { enCharge = false; body.replaceChildren(h('p', { class: 'err' }, e.message)); });
+    !estAdmin() && h('p', { class: 'mut phone-note' }, 'Produits, clients, comptes, canaux, caisse, structure et fin de campagne sont disponibles sur ordinateur.'), corps].filter(Boolean));
+  const scratch = h('div');
+  ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, canaux: canauxView, structure: structureView, campagne, journal: journalView, questionnaire: questionnaireView, mesventes: mesVentesView })[tab](scratch)
+    .then(() => { if (monGen !== showGen) return; corps.replaceChildren(...scratch.childNodes); restaurer(); })
+    .catch((e) => { if (monGen !== showGen) return; enCharge = false; corps.classList.remove('charge-fond'); corps.replaceChildren(h('p', { class: 'err' }, e.message)); });
 }
 const must = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
 

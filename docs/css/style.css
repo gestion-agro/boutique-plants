@@ -213,3 +213,6 @@ footer{border-top:1px solid var(--bd);margin-top:20px}
 
 /* Textes très longs (saisis par les clients) : ils passent à la ligne au lieu d'élargir la page */
 .dt td,.dt th,.panel td{overflow-wrap:anywhere;word-break:break-word}.dt td{max-width:360px}
+
+/* Changement d'onglet admin / action en cours : l'ancien contenu reste affiché, légèrement estompé, le temps que le nouveau charge en arrière-plan (pas de page vide) */
+.charge-fond{opacity:.45;filter:saturate(.7);pointer-events:none;transition:opacity .15s linear}
