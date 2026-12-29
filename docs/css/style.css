@@ -29,7 +29,7 @@ header button{background:#ffffff1f;border-color:#fff5;color:#fff}
 
 .price{font-weight:800;font-size:1.1rem;color:var(--ac)}.mut{color:var(--mut);font-size:.9rem}.err{color:var(--bad)}.ok{color:var(--ac)}
 table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden}
-th{background:var(--ac2);font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--ac)}
+th{background:var(--ac2);font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--ac);white-space:nowrap}
 th,td{border-bottom:1px solid var(--bd);padding:8px 10px;text-align:left;font-size:.92rem}tr:hover td{background:#e9a93b12}
 .scroll{overflow-x:auto}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}.tabs button{border-radius:99px}.tabs button.on{background:var(--ac);color:var(--on-ac,#fff);border-color:var(--ac)}
