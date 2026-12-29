@@ -563,7 +563,10 @@ function dialogue(titre, contenu, actions) {
   const dlg = h('dialog'); const close = () => dlg.close();
   dlg.addEventListener('close', () => dlg.remove());           // Échap (natif) ou bouton Fermer : toujours nettoyé pareil
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });   // clic en dehors du cadre (sur le fond) = fermer
-  dlg.append(h('h2', { style: 'margin-top:0' }, titre), contenu, h('div', { class: 'bar', style: 'margin-top:12px' }, actions(close), h('button', { type: 'button', onclick: close }, 'Fermer')));
+  // formulaire : Entrée dans un champ déclenche le bouton principal (.pri) au lieu de ne rien faire
+  const form = h('form', { onsubmit: (e) => { e.preventDefault(); form.querySelector('button.pri')?.click(); } },
+    h('h2', { style: 'margin-top:0' }, titre), contenu, h('div', { class: 'bar', style: 'margin-top:12px' }, actions(close), h('button', { type: 'button', onclick: close }, 'Fermer')));
+  dlg.append(form);
   document.body.append(dlg); dlg.showModal(); return close;
 }
 function editCompte(r, email) {
