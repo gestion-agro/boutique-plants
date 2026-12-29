@@ -592,7 +592,7 @@ async function comptes(box, keep) {
     const TAILLE = 3, l = [];   // paquets volontairement petits : une création de compte prend du temps (API auth + hachage),
     let panne = '';             // et un trop gros paquet dans un seul appel peut dépasser la limite d'exécution de la fonction
     for (let i = 0; i < users.length; i += TAILLE) {
-      res.textContent = `Création… (${Math.min(i + TAILLE, users.length)}/${users.length})`;
+      res.replaceChildren(h('p', {}, `Création… (${Math.min(i + TAILLE, users.length)}/${users.length})`));
       try {
         const { data, error } = await sb.functions.invoke('create-user', { body: { users: users.slice(i, i + TAILLE) } });
         if (error) { panne = await fnError(error); break; }
@@ -600,19 +600,51 @@ async function comptes(box, keep) {
       } catch (x) { panne = x.message; break; }
     }
     if (l.length) noter('Comptes créés', role.value === 'prof' ? 'professeurs' : 'élèves', l.filter((r) => !r.error).map((r) => r.email).join(', '));
-    const out = [panne ? h('p', { class: 'err' }, `Arrêté en cours de route (${panne}). Les comptes ci-dessous sont bien créés : recollez le reste de la liste pour continuer.`) : false,
-      l.length ? h('p', { class: 'ok' }, 'À imprimer / copier maintenant : les mots de passe ne seront plus affichés.') : false,
-      l.length ? h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Mot de passe / erreur'].map((x) => h('th', {}, x))), l.map((r) => h('tr', {}, h('td', {}, `${r.prenom || ''} ${r.nom || ''}`), h('td', {}, r.email), h('td', { class: r.error ? 'err' : '' }, r.error || r.password)))) : false,
-      l.length ? h('button', { onclick: () => download('comptes.csv', toCSV(l.map((r) => ({ prenom: r.prenom, nom: r.nom, email: r.email, mot_de_passe: r.password || '', erreur: r.error || '' })))) }, 'Télécharger CSV') : false];
-    comptes(box, out).catch((x) => res.replaceChildren(h('p', { class: 'err' }, x.message)));
+    // on affiche le résultat directement (sans tout recharger derrière) : après une longue opération, mieux vaut ne pas
+    // risquer un second aller-retour réseau qui bloquerait l'écran ; un bouton « Rafraîchir » permet de recharger à la demande
+    res.replaceChildren(
+      panne ? h('p', { class: 'err' }, `Arrêté en cours de route (${panne}). Les comptes ci-dessous sont bien créés : recollez le reste de la liste pour continuer.`) : '',
+      l.length ? h('p', { class: 'ok' }, 'À imprimer / copier maintenant : les mots de passe ne seront plus affichés.') : '',
+      l.length ? h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Mot de passe / erreur'].map((x) => h('th', {}, x))), l.map((r) => h('tr', {}, h('td', {}, `${r.prenom || ''} ${r.nom || ''}`), h('td', {}, r.email), h('td', { class: r.error ? 'err' : '' }, r.error || r.password)))) : '',
+      l.length ? h('button', { onclick: () => download('comptes.csv', toCSV(l.map((r) => ({ prenom: r.prenom, nom: r.nom, email: r.email, mot_de_passe: r.password || '', erreur: r.error || '' })))) }, 'Télécharger CSV') : '',
+      l.length ? h('button', { onclick: show }, 'Rafraîchir la liste des comptes ci-dessous') : '');
   };
+
+  // ---------- sélection multiple / actions de masse ----------
+  const selection = new Set();
+  const barre = h('div', { class: 'bar', style: 'margin:0 0 10px' });
+  const majBarre = () => {
+    if (!selection.size) { barre.replaceChildren(); return; }
+    const roleMasse = h('select', {}, ROLES_CHOIX().map(([v, l]) => h('option', { value: v }, l)));
+    barre.replaceChildren(h('b', {}, `${selection.size} compte(s) sélectionné(s)`), roleMasse,
+      h('button', { onclick: async (e) => { if (!confirm(`Changer le rôle de ${selection.size} compte(s) en « ${ROLE[roleMasse.value]} » ?`)) return; e.target.disabled = true;
+        const { error } = await sb.from('profiles').update({ role: roleMasse.value }).in('id', [...selection]);
+        if (error) { e.target.disabled = false; return alert(error.message); } noter('Rôle changé en masse', ROLE[roleMasse.value], `${selection.size} compte(s)`); show(); } }, 'Changer le rôle'),
+      h('button', { onclick: async (e) => { e.target.disabled = true; const { error } = await sb.from('profiles').update({ actif: true }).in('id', [...selection]);
+        if (error) { e.target.disabled = false; return alert(error.message); } noter('Comptes activés', '', `${selection.size} compte(s)`); show(); } }, 'Activer'),
+      h('button', { onclick: async (e) => { e.target.disabled = true; const { error } = await sb.from('profiles').update({ actif: false }).in('id', [...selection]);
+        if (error) { e.target.disabled = false; return alert(error.message); } noter('Comptes désactivés', '', `${selection.size} compte(s)`); show(); } }, 'Désactiver'),
+      h('button', { class: 'bad', onclick: async (e) => {
+        const ids = [...selection];
+        if (!confirm(`Supprimer ${ids.length} compte(s) ?\n\nLes personnes ne pourront plus se connecter. Celles qui ont déjà des commandes, ventes ou mouvements de stock seront anonymisées plutôt que supprimées.`)) return;
+        e.target.disabled = true; let fait = 0; const erreurs = [];
+        for (const [k, id] of ids.entries()) { e.target.textContent = `Suppression… (${k + 1}/${ids.length})`;
+          try { await gerer({ action: 'delete', user_id: id }); fait++; } catch (x) { erreurs.push(x.message); } }
+        alert(`${fait} compte(s) supprimé(s) ou archivé(s)` + (erreurs.length ? `, ${erreurs.length} erreur(s) : ${erreurs.join(' / ')}` : '.')); show(); } }, 'Supprimer'));
+  };
+  let table = null;
+  const toutCB = h('input', { type: 'checkbox', title: 'Tout sélectionner / tout désélectionner', onchange: (e) => {
+    rows.forEach((r) => { if (r.id !== me.id) (e.target.checked ? selection.add(r.id) : selection.delete(r.id)); });
+    table?.querySelectorAll('input.sel-row').forEach((cb) => cb.checked = e.target.checked); majBarre(); } });
   const cols = [
+    { key: '_sel', label: toutCB, sort: false, filter: false, render: (r) => r.id === me.id ? '' : h('input', { type: 'checkbox', class: 'sel-row', checked: selection.has(r.id), onchange: (e) => { e.target.checked ? selection.add(r.id) : selection.delete(r.id); majBarre(); } }) },
     { key: 'nom', label: 'Nom', get: (r) => `${r.prenom || ''} ${r.nom || ''}`.trim() }, { key: 'email', label: 'E-mail', get: (r) => emails[r.id] || '' },
     { key: 'role', label: 'Rôle', type: 'select', get: (r) => ROLE[r.role] || r.role },
     { key: 'actif', label: 'Actif', type: 'select', get: (r) => (r.actif ? 'oui' : 'non'), render: (r) => h('input', { type: 'checkbox', checked: r.actif, disabled: r.id === me.id, onchange: async (e) => { const { error } = await sb.from('profiles').update({ actif: e.target.checked }).eq('id', r.id); if (error) alert(error.message); else r.actif = e.target.checked; } }) },
     { key: 'act', label: '', sort: false, filter: false, render: (r) => (!STUD.includes(r.role) && !estAdmin() && r.id !== me.id ? h('span', { class: 'mut' }, 'réservé à l\'admin') : h('span', {}, h('button', { onclick: () => editCompte(r, emails[r.id]) }, 'Modifier'), h('button', { onclick: () => mdpCompte(r) }, 'Mot de passe'), r.id !== me.id && h('button', { class: 'bad', onclick: () => supprCompte(r) }, 'Supprimer'))) }];
+  table = dataTable('comptes', cols, rows);
   box.replaceChildren(h('div', { class: 'panel' }, h('h2', {}, 'Créer des comptes en lot'), h('div', { class: 'bar' }, role), ta, h('div', { class: 'bar' }, h('button', { class: 'pri', onclick: go }, 'Créer les comptes')), res),
-    emailErr && h('p', { class: 'err' }, emailErr), dataTable('comptes', cols, rows));
+    emailErr && h('p', { class: 'err' }, emailErr), barre, table);
 }
 // ---------- FIN DE CAMPAGNE (profs) ----------
 async function sauvegarde() {

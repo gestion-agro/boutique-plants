@@ -2,7 +2,7 @@
 :root{--bg:#f1f5ec;--card:#fffffc;--ink:#22301f;--mut:#667262;--ac:#2d6a44;--ac-d:#1d4a2f;--ac2:#e2eeda;--gold:#f2c14e;--tom:#c23b26;--rose:#b4467c;--bad:#b4402b;--bd:#dbe4d2;--sh:0 1px 2px #1d4a2f14,0 8px 22px #1d4a2f12;--r:14px;--hand:"Caveat","Segoe Print","Bradley Hand",cursive;--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
 @media(prefers-color-scheme:dark){:root{--on-ac:#0e2415;--bg:#111a14;--card:#1a251d;--ink:#eaf1e4;--mut:#9fb0a0;--ac:#6dbb7c;--ac-d:#173a22;--ac2:#243a2a;--gold:#f0b954;--tom:#ff8a73;--rose:#e58ab8;--bad:#ff8f7a;--bd:#2c3d30;--sh:0 1px 2px #0006,0 6px 18px #0004}}
 *{box-sizing:border-box}
-body{margin:0;font:16px/1.55 "Segoe UI",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink)}
+body{margin:0;font:16px/1.55 "Segoe UI",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;display:flex;flex-direction:column}
 h1,h2,h3{font-family:var(--serif);letter-spacing:-.01em}
 a{color:var(--ac)}
 header{background:var(--ac-d);color:#fff;padding:12px 20px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;position:sticky;top:0;z-index:5;border-bottom:3px solid var(--gold)}
@@ -10,7 +10,7 @@ header h1{font-size:1.3rem;margin:0;display:flex;align-items:center;gap:8px}
 header h1::before{content:"🌱";font-size:1.2em}
 header a{color:#fff;text-decoration:none;padding:6px 12px;border-radius:99px;background:#ffffff1f;font-size:.92rem}
 header a:hover{background:#ffffff38}header>div{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-main{max-width:1180px;margin:0 auto;padding:20px 16px 90px}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 90px;flex:1 0 auto;width:100%}
 .bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 input,select,textarea,button{font:inherit;padding:9px 12px;border:1.5px solid var(--bd);border-radius:12px;background:var(--card);color:var(--ink)}
 input:focus,select:focus,textarea:focus{outline:3px solid #e9a93b66;border-color:var(--gold)}
