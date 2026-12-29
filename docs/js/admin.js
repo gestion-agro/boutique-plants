@@ -11,7 +11,8 @@ const peutProduit = (p) => !estBtsa2() || MES.some((m) => m.categorie === p.cate
 const nomSecteur = (id) => SECT.find((s) => s.id === id)?.nom || '';
 // liste « Secteur » liée à la liste des catégories ; masquée quand la catégorie n'a pas de secteur
 function secteurChamp(catSel, courant) {
-  const sel = h('select', { name: 'secteur' }), lab = h('label', {}, 'Secteur (interne, invisible des clients)', sel);
+  const sel = h('select', { name: 'secteur' }), lab = h('label', {}, 'Secteur (optionnel)', sel,
+    h('small', { class: 'mut' }, 'Sous-catégorie interne, jamais visible des clients : sert uniquement à répartir les produits entre BTSA 2 (onglet « Secteurs et attribution » ci-dessous).'));
   const maj = () => { const cat = catSel.value, entiere = !estBtsa2() || MES.some((m) => m.categorie === cat && m.secteur_id === null);
     const liste = SECT.filter((s) => s.categorie === cat && (entiere || MES.some((m) => m.secteur_id === s.id)));
     sel.replaceChildren(...(entiere ? [h('option', { value: '' }, '— aucun —')] : []), ...liste.map((s) => h('option', { value: s.id, selected: s.id === courant }, s.nom))); lab.hidden = !liste.length; };
@@ -336,7 +337,7 @@ async function produitsView(box) {
     if (error) return alert(error.message); if (+d.stock > 0) must(await sb.rpc('ajuster_stock', { p_produit: data.id, p_delta: +d.stock, p_motif: 'stock initial' })); show(); } },
     h('div', { class: 'cols' },
       h('label', {}, 'Espèce (ex. Tomate)', h('input', { name: 'nom', required: true })), h('label', {}, 'Variété (ex. Cœur de bœuf)', h('input', { name: 'variete' })),
-      h('label', {}, 'Catégorie', fcat), fsec.lab,
+      h('label', {}, 'Catégorie', fcat, h('small', { class: 'mut' }, 'Modifiable (renommer, ajouter, supprimer) dans « Catégories de produits » ci-dessous.')), fsec.lab,
       h('label', {}, 'Prix TTC €', h('input', { name: 'prix', type: 'number', step: '0.01', min: 0, required: true })),
       h('label', {}, 'Stock initial', h('input', { name: 'stock', type: 'number', min: 0, value: 0 })),
       h('label', {}, 'Photo (importer depuis l\'appareil)', h('input', { name: 'photo', type: 'file', accept: 'image/*' })),
@@ -458,7 +459,10 @@ async function creneauxView(box) {
   const rows = must(await sb.from('creneaux').select('id,date,heure_debut,heure_fin,libelle,capacite,actif,prive,canaux(nom)').order('date', { ascending: false }).limit(100));
   const f = h('form', { class: 'panel', onsubmit: async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f));
     const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, libelle: d.libelle?.trim() || null, capacite: d.capacite ? +d.capacite : null, prive: !!d.prive, heure_debut: d.hd || null, heure_fin: d.hf || null }); if (error) alert(error.message); else show(); } },
-    h('h2', {}, 'Nouveau retrait'), h('div', { class: 'cols' }, h('label', {}, 'Canal', h('select', { name: 'canal' }, canaux.map((c) => h('option', { value: c.id }, c.nom)))),
+    h('h2', {}, 'Nouveau retrait'),
+    h('p', { class: 'mut' }, 'Un retrait = une date (et éventuellement un créneau horaire) où les clients peuvent venir chercher et payer leur commande, pour un canal donné (onglet Canaux). C\u2019est ce que les clients choisissent au moment de commander sur la boutique.'),
+    !canaux.length && h('p', { class: 'err' }, 'Aucun canal de vente pour le moment : créez-en un d\u2019abord dans l\u2019onglet Canaux, sinon aucun retrait ne pourra être créé.'),
+    h('div', { class: 'cols' }, h('label', {}, 'Canal', h('select', { name: 'canal' }, canaux.map((c) => h('option', { value: c.id }, c.nom)))),
       h('label', {}, 'Date', h('input', { name: 'date', type: 'date', required: true })), h('label', {}, 'Heure de début (facultatif)', h('input', { name: 'hd', type: 'time' })), h('label', {}, 'Heure de fin (facultatif)', h('input', { name: 'hf', type: 'time' })), h('label', {}, 'Nom (facultatif, ex. CSE Dupont)', h('input', { name: 'libelle', maxlength: 60 })), h('label', { style: 'flex-direction:row;align-items:center;gap:8px' }, h('input', { name: 'prive', type: 'checkbox' }), 'Vente privée (visible uniquement avec un lien, ex. CSE)'), h('label', {}, 'Nb max de commandes (vide = illimité)', h('input', { name: 'capacite', type: 'number', min: 1 }))), h('button', { class: 'pri' }, 'Ajouter'));
   const hres = (r) => r.heure_debut ? r.heure_debut.slice(0, 5) + (r.heure_fin ? '–' + r.heure_fin.slice(0, 5) : '') : '';
   const chk = (r) => h('input', { type: 'checkbox', checked: r.actif, 'aria-label': 'Visible sur la boutique', onchange: async (e) => { await sb.from('creneaux').update({ actif: e.target.checked }).eq('id', r.id); } });
@@ -496,7 +500,9 @@ async function canauxView(box) {
       const { error } = await sb.from('canaux').delete().eq('id', c.id);
       if (error) { notif(error.code === '23503' ? 'Impossible : ce canal est déjà utilisé par des retraits ou des ventes. Renommez-le plutôt.' : error.message); return; }
       notif('Canal supprimé'); show(); } }, 'Supprimer')));
-  box.replaceChildren(f, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Canal', ''].map((x) => h('th', {}, x))), rows.map(ligne))),
+  box.replaceChildren(f,
+    rows.length ? h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Canal', ''].map((x) => h('th', {}, x))), rows.map(ligne)))
+      : h('p', { class: 'mut' }, 'Aucun canal de vente pour le moment : ajoutez-en un ci-dessus (c\u2019est nécessaire avant de pouvoir créer un retrait, onglet Retraits).'),
     h('p', { class: 'mut' }, 'Google Sheet : les 5 premiers canaux (Marché, Super U, CSE, Magasin du lycée, Vente interne) ont leur colonne ; tous les autres sont regroupés dans « Autres canaux ».'));
 }
 
@@ -844,7 +850,7 @@ async function questionnaireView(box) {
     const { error } = await sb.from('questions').insert({ libelle: nl.value.trim(), type: nt.value, options: nt.value === 'choix' ? no.value.trim() : '', ordre: qs.length + 1 });
     if (error) return notif(error.message); noter('Questionnaire : question ajoutée', nl.value.trim()); show(); } },
     h('h2', { style: 'margin-top:0' }, 'Nouvelle question'), h('div', { class: 'cols' }, h('label', {}, 'Question', nl), h('label', {}, 'Type de réponse', nt), lnew), h('button', { class: 'pri' }, 'Ajouter la question'));
-  box.replaceChildren(res, h('h2', {}, 'Modifier le questionnaire'), h('p', { class: 'mut' }, 'Ces questions s\u2019affichent dans le panier de la boutique, sous les coordonnées du client. Les réponses restent liées à la commande ; le Google Sheet ne reçoit que des résultats anonymes (nombre de réponses par choix ou par tranche, onglet « Questionnaire »). Pensez à vérifier le texte de consentement (mentions légales) si vous ajoutez des questions sensibles.'),
+  box.replaceChildren(res, h('h2', {}, 'Modifier le questionnaire'), h('p', { class: 'mut' }, 'Ces questions s\u2019affichent dans le panier de la boutique, sous les coordonnées du client. Les réponses restent liées à la commande ; le Google Sheet ne reçoit que des résultats anonymes, comptés par choix, par texte ou par nombre (onglet « Questionnaire »). Pensez à vérifier le texte de consentement (mentions légales) si vous ajoutez des questions sensibles.'),
     ...qs.map(carte), add);
 }
 
@@ -860,6 +866,6 @@ async function resultatsQuestionnaire() {
     out.replaceChildren(...[...parQ].map(([q, l]) => h('div', { class: 'panel' }, h('b', {}, q), h('table', {}, l.map((r) => { const pct = r.total ? Math.round((100 * r.nb) / r.total) : 0;
       return h('tr', {}, h('td', {}, r.reponse), h('td', { style: 'width:55%' }, h('div', { style: `background:#2e6e3e;height:14px;border-radius:4px;width:${Math.max(pct, 1)}%`, role: 'img', 'aria-label': pct + ' %' })), h('td', {}, `${r.nb} (${pct} %)`)); })))));
   };
-  const box = h('div', {}, h('h2', {}, 'Résultats du questionnaire'), h('p', { class: 'mut' }, 'Résultats anonymes : nombre de réponses par choix ou par tranche. Les réponses en texte libre ne sont pas détaillées ici.'), h('div', { class: 'bar' }, sel), out);
+  const box = h('div', {}, h('h2', {}, 'Résultats du questionnaire'), h('p', { class: 'mut' }, 'Résultats anonymes, regroupés selon le type de question (choix, texte ou nombre) ; les réponses en texte libre ne sont pas détaillées ici.'), h('div', { class: 'bar' }, sel), out);
   await charge(); return box;
 }
