@@ -291,7 +291,7 @@ function dataTable(id, cols, rows, defaults = {}) {
     const c = cols.find((x) => x.key === st.sort);
     if (c) l = [...l].sort((a, b) => { const x = val(c, a), y = val(c, b); return (c.type === 'num' ? Number(x) - Number(y) : String(x ?? '').localeCompare(String(y ?? ''), 'fr', { numeric: true, sensitivity: 'base' })) * st.dir; });
     info.textContent = `${l.length} ligne(s) sur ${rows.length}` + (Object.values(st.f).some((v) => String(v || '').trim()) ? ' (filtres actifs)' : '');
-    tb.replaceChildren(...l.map((r) => h('tr', {}, cols.map((k) => h('td', { class: k.type === 'num' ? 'num' : '' }, k.render ? k.render(r) : val(k, r) ?? '')))));
+    tb.replaceChildren(...l.map((r) => h('tr', {}, cols.map((k) => h('td', { class: [k.type === 'num' && 'num', k.center && 'center'].filter(Boolean).join(' ') }, k.render ? k.render(r) : val(k, r) ?? '')))));
   };
   const mark = () => { for (const k in arrows) arrows[k].textContent = st.sort === k ? (st.dir > 0 ? '▲' : '▼') : ''; };
   const head = h('tr', {}, cols.map((c) => {
@@ -302,7 +302,7 @@ function dataTable(id, cols, rows, defaults = {}) {
       else ctl = h('input', { type: 'search', placeholder: c.type === 'num' ? '> 5, < 20…' : 'Filtrer', value: st.f[c.key] ?? '', oninput: (e) => { st.f[c.key] = e.target.value; draw(); } });
     }
     const arrow = h('span', {}); arrows[c.key] = arrow;
-    return h('th', { class: c.type === 'num' ? 'num' : '' }, h('div', { class: 'lab', onclick: c.sort === false ? null : () => { if (st.sort === c.key) st.dir = -st.dir; else { st.sort = c.key; st.dir = 1; } mark(); draw(); } }, c.label, arrow), ctl);
+    return h('th', { class: [c.type === 'num' && 'num', c.center && 'center'].filter(Boolean).join(' ') }, h('div', { class: 'lab', onclick: c.sort === false ? null : () => { if (st.sort === c.key) st.dir = -st.dir; else { st.sort = c.key; st.dir = 1; } mark(); draw(); } }, c.label, arrow), ctl);
   }));
   draw(); mark();
   return h('div', {}, info, h('table', { class: 'dt' }, h('thead', {}, head), tb));
@@ -576,6 +576,14 @@ function mdpCompte(r) {
         res.replaceChildren(choisi ? h('p', { class: 'ok' }, 'Mot de passe modifié. Il n\'est pas affiché : communiquez-le à la personne.') : h('div', {}, h('p', { class: 'ok' }, 'Mot de passe généré. À communiquer maintenant (affiché une seule fois) :'), h('p', { class: 'big', style: 'font-family:monospace;user-select:all' }, d.password))); }
       catch (x) { res.replaceChildren(h('p', { class: 'err' }, x.message)); e.target.disabled = false; } } }, 'Changer le mot de passe'));
 }
+function roleMasse(ids) {
+  const sel = h('select', {}, ROLES_CHOIX().map(([v, l]) => h('option', { value: v }, l))), msg = h('p', { class: 'err' });
+  dialogue(`Changer le rôle de ${ids.length} compte(s)`, h('div', {}, h('label', {}, 'Nouveau rôle', sel), msg),
+    (close) => h('button', { class: 'pri', onclick: async (e) => { e.target.disabled = true; msg.textContent = '';
+      const { error } = await sb.from('profiles').update({ role: sel.value }).in('id', ids);
+      if (error) { msg.textContent = error.message; e.target.disabled = false; return; }
+      noter('Rôle changé en masse', ROLE[sel.value], `${ids.length} compte(s)`); close(); show(); } }, 'Valider'));
+}
 async function supprCompte(r) {
   if (!confirm(`Supprimer le compte de ${r.prenom} ${r.nom} ?\n\nLa personne ne pourra plus se connecter. Si elle a déjà fait des commandes, des ventes ou des mouvements de stock, son nom reste affiché sur ceux-ci.`)) return;
   try { const d = await gerer({ action: 'delete', user_id: r.id }); alert(d.conserve ? 'Compte supprimé : la personne ne peut plus se connecter. Son nom reste sur ses ventes, préparations et mouvements de stock.' : 'Compte supprimé.'); show(); } catch (x) { alert(x.message); }
@@ -612,14 +620,13 @@ async function comptes(box, keep) {
 
   // ---------- sélection multiple / actions de masse ----------
   const selection = new Set();
-  const barre = h('div', { class: 'bar', style: 'margin:0 0 10px' });
+  const barre = h('div', { class: 'barre-masse' });   // barre flottante : reste visible même après avoir défilé vers le bas
+  const deselectionner = () => { selection.clear(); table?.querySelectorAll('input.sel-row').forEach((cb) => cb.checked = false); toutCB.checked = false; majBarre(); };
   const majBarre = () => {
+    barre.style.display = selection.size ? 'flex' : 'none';
     if (!selection.size) { barre.replaceChildren(); return; }
-    const roleMasse = h('select', {}, ROLES_CHOIX().map(([v, l]) => h('option', { value: v }, l)));
-    barre.replaceChildren(h('b', {}, `${selection.size} compte(s) sélectionné(s)`), roleMasse,
-      h('button', { onclick: async (e) => { if (!confirm(`Changer le rôle de ${selection.size} compte(s) en « ${ROLE[roleMasse.value]} » ?`)) return; e.target.disabled = true;
-        const { error } = await sb.from('profiles').update({ role: roleMasse.value }).in('id', [...selection]);
-        if (error) { e.target.disabled = false; return alert(error.message); } noter('Rôle changé en masse', ROLE[roleMasse.value], `${selection.size} compte(s)`); show(); } }, 'Changer le rôle'),
+    barre.replaceChildren(h('b', {}, `${selection.size} compte(s) sélectionné(s)`),
+      h('button', { onclick: () => roleMasse([...selection]) }, 'Changer le rôle'),
       h('button', { onclick: async (e) => { e.target.disabled = true; const { error } = await sb.from('profiles').update({ actif: true }).in('id', [...selection]);
         if (error) { e.target.disabled = false; return alert(error.message); } noter('Comptes activés', '', `${selection.size} compte(s)`); show(); } }, 'Activer'),
       h('button', { onclick: async (e) => { e.target.disabled = true; const { error } = await sb.from('profiles').update({ actif: false }).in('id', [...selection]);
@@ -630,14 +637,16 @@ async function comptes(box, keep) {
         e.target.disabled = true; let fait = 0; const erreurs = [];
         for (const [k, id] of ids.entries()) { e.target.textContent = `Suppression… (${k + 1}/${ids.length})`;
           try { await gerer({ action: 'delete', user_id: id }); fait++; } catch (x) { erreurs.push(x.message); } }
-        alert(`${fait} compte(s) supprimé(s) ou archivé(s)` + (erreurs.length ? `, ${erreurs.length} erreur(s) : ${erreurs.join(' / ')}` : '.')); show(); } }, 'Supprimer'));
+        alert(`${fait} compte(s) supprimé(s) ou archivé(s)` + (erreurs.length ? `, ${erreurs.length} erreur(s) : ${erreurs.join(' / ')}` : '.')); show(); } }, 'Supprimer'),
+      h('button', { onclick: deselectionner }, 'Annuler'));
   };
+  barre.style.display = 'none';
   let table = null;
   const toutCB = h('input', { type: 'checkbox', title: 'Tout sélectionner / tout désélectionner', onchange: (e) => {
     rows.forEach((r) => { if (r.id !== me.id) (e.target.checked ? selection.add(r.id) : selection.delete(r.id)); });
     table?.querySelectorAll('input.sel-row').forEach((cb) => cb.checked = e.target.checked); majBarre(); } });
   const cols = [
-    { key: '_sel', label: toutCB, sort: false, filter: false, render: (r) => r.id === me.id ? '' : h('input', { type: 'checkbox', class: 'sel-row', checked: selection.has(r.id), onchange: (e) => { e.target.checked ? selection.add(r.id) : selection.delete(r.id); majBarre(); } }) },
+    { key: '_sel', label: toutCB, sort: false, filter: false, center: true, render: (r) => r.id === me.id ? '' : h('input', { type: 'checkbox', class: 'sel-row', checked: selection.has(r.id), onchange: (e) => { e.target.checked ? selection.add(r.id) : selection.delete(r.id); majBarre(); } }) },
     { key: 'nom', label: 'Nom', get: (r) => `${r.prenom || ''} ${r.nom || ''}`.trim() }, { key: 'email', label: 'E-mail', get: (r) => emails[r.id] || '' },
     { key: 'role', label: 'Rôle', type: 'select', get: (r) => ROLE[r.role] || r.role },
     { key: 'actif', label: 'Actif', type: 'select', get: (r) => (r.actif ? 'oui' : 'non'), render: (r) => h('input', { type: 'checkbox', checked: r.actif, disabled: r.id === me.id, onchange: async (e) => { const { error } = await sb.from('profiles').update({ actif: e.target.checked }).eq('id', r.id); if (error) alert(error.message); else r.actif = e.target.checked; } }) },
