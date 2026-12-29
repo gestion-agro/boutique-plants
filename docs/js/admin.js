@@ -533,8 +533,12 @@ async function clients(box) {
 // ---------- SUIVI ÉLÈVES ----------
 async function suivi(box) {
   const rows = must(await sb.from('vue_suivi_eleves').select('*').order('nom'));
-  box.replaceChildren(h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Nom', 'Actif', 'Commandes validées', 'Commandes préparées', 'CA validé', 'Mouvements de stock'].map((x) => h('th', {}, x))),
-    rows.map((r) => h('tr', {}, h('td', {}, `${r.prenom} ${r.nom}` + (r.supprime ? ' (compte supprimé)' : '')), h('td', {}, r.actif ? 'oui' : 'non'), h('td', {}, r.commandes_validees), h('td', {}, r.commandes_preparees), h('td', {}, eur(r.ca_valide)), h('td', {}, r.mouvements_stock))))));
+  const tbl = h('table', {});
+  const voirSuppr = h('input', { type: 'checkbox' });
+  const maj = () => tbl.replaceChildren(h('tr', {}, ['Nom', 'Actif', 'Commandes validées', 'Commandes préparées', 'CA validé', 'Mouvements de stock'].map((x) => h('th', {}, x))),
+    rows.filter((r) => voirSuppr.checked || !r.supprime).map((r) => h('tr', {}, h('td', {}, `${r.prenom} ${r.nom}` + (r.supprime ? ' (compte supprimé)' : '')), h('td', {}, r.actif ? 'oui' : 'non'), h('td', {}, r.commandes_validees), h('td', {}, r.commandes_preparees), h('td', {}, eur(r.ca_valide)), h('td', {}, r.mouvements_stock))));
+  voirSuppr.addEventListener('change', maj); maj();
+  box.replaceChildren(rows.some((r) => r.supprime) ? h('label', { class: 'bar', style: 'align-items:center' }, voirSuppr, 'Afficher aussi les comptes supprimés') : '', h('div', { class: 'scroll' }, tbl));
 }
 
 // ---------- COMPTES (profs) ----------
