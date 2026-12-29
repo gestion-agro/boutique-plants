@@ -1,0 +1,325 @@
+// Met à jour le Google Sheet "Suivi des quantités" depuis Supabase, via l'API Google Sheets (compte de service).
+// Déclenchée par le bouton de l'espace lycée (compte connecté) ou par une tâche planifiée (en-tête x-cron-secret).
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret" };
+const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
+// Colonnes des canaux : F, G, H… (une par canal, ajoutée automatiquement) ; la dernière avant « Qté vendue (total) » = « Autres canaux ».
+const colL = (i: number) => { let s = "", n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+const COL0 = 5;                                                                          // index de la colonne F
+const L1 = 7, L2 = 260;                                                              // lignes de données de chaque onglet
+const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const b64url = (b: ArrayBuffer | string) => btoa(typeof b === "string" ? b : String.fromCharCode(...new Uint8Array(b))).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+
+async function googleToken(sa: { client_email: string; private_key: string }) {
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims = b64url(JSON.stringify({ iss: sa.client_email, scope: "https://www.googleapis.com/auth/spreadsheets", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 }));
+  const pem = sa.private_key.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(`${head}.${claims}`));
+  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${head}.${claims}.${b64url(sig)}` }) });
+  const j = await r.json(); if (!r.ok) throw new Error("Google (jeton) : " + JSON.stringify(j));
+  return j.access_token as string;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  try {
+    const url = Deno.env.get("SUPABASE_URL")!;
+    const cron = Deno.env.get("CRON_SECRET");
+    if (!(cron && req.headers.get("x-cron-secret") === cron)) {
+      const caller = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } } });
+      const { data: staff } = await caller.rpc("is_staff");
+      if (staff !== true) return json({ error: "Accès refusé" }, 403);
+    }
+    const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const { data: reg } = await admin.from("reglages").select("valeur").eq("cle", "token_bilan").single();
+    if (!reg) return json({ error: "token_bilan manquant (migration 4)" }, 500);
+    const sheetId = Deno.env.get("SHEET_ID")!;
+    // campagne en cours = année de la vente : de septembre N-1 à août N (changement d'année automatique)
+    const nowP = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Paris" }));
+    const campagne = nowP.getFullYear() + (nowP.getMonth() >= 8 ? 1 : 0);
+    const { data: gelRow } = await admin.from("reglages").select("valeur").eq("cle", "sync_gel").maybeSingle();
+    const gel = gelRow ? Number(gelRow.valeur) : 0;   // campagne clôturée par une suppression : le Sheet n'est plus touché
+    const years = [String(campagne)];
+    const token = await googleToken(JSON.parse(Deno.env.get("GOOGLE_SERVICE_ACCOUNT")!));
+    const gh = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    const base = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}`;
+    const n = L2 - L1 + 1, out: Record<string, unknown> = {};
+    // crée l'onglet de l'année s'il n'existe pas : copie du dernier onglet, colonnes D à K vidées
+    const ensureTab = async (y: string) => {
+      const rm = await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh });
+      const jm = await rm.json(); if (!rm.ok) throw new Error("Google (onglets) : " + JSON.stringify(jm));
+      const tabs = jm.sheets.map((t: any) => t.properties);
+      if (tabs.some((t: any) => t.title === y)) return false;
+      const src = tabs.filter((t: any) => /^\d{4}$/.test(t.title) && t.title < y).sort((a: any, b: any) => b.title.localeCompare(a.title))[0] ?? tabs[0];
+      const rd = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ duplicateSheet: { sourceSheetId: src.sheetId, newSheetName: y, insertSheetIndex: 0 } }] }) });
+      const jd = await rd.json(); if (!rd.ok) throw new Error("Google (création onglet " + y + ") : " + JSON.stringify(jd));
+      const rh0 = await (await fetch(`${base}/values/${encodeURIComponent(`'${y}'!F${L1 - 1}:AZ${L1 - 1}`)}`, { headers: gh })).json();
+      const fin = colL(COL0 + canauxDe(rh0.values?.[0], y).length - 1);   // dernière colonne de canal (« Autres canaux »)
+      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${y}'!D${L1}:${fin}${L2}`] }) });
+      return true;
+    };
+
+    // lit les en-têtes des canaux d'un onglet (de F jusqu'avant « Qté vendue (total) »)
+    const canauxDe = (row: unknown[] | undefined, y: string) => {
+      const r = (row ?? []).map(String), end = r.findIndex((x) => norm(x) === "qte vendue (total)");
+      if (end < 1) throw new Error(`Onglet ${y} : colonne « Qté vendue (total) » introuvable`);
+      return r.slice(0, end);
+    };
+    // ajoute une colonne par canal de la base qui n'a pas encore la sienne (onglets par année + Synthèse)
+    const alignerCanaux = async () => {
+      const { data: cs } = await admin.from("canaux").select("nom").order("nom");
+      const noms = (cs ?? []).map((c: any) => String(c.nom).trim()).filter((n: string) => n && norm(n) !== "autres canaux");
+      const rm = await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh });
+      const jm = await rm.json(); if (!rm.ok) throw new Error("Google (onglets) : " + JSON.stringify(jm));
+      const tabs = jm.sheets.map((t: any) => t.properties);
+      const annees = tabs.filter((t: any) => /^\d{4}$/.test(t.title));
+      if (!annees.length) return 0;
+      const rg = await fetch(`${base}/values:batchGet?` + annees.map((t: any) => `ranges=${encodeURIComponent(`'${t.title}'!F${L1 - 1}:AZ${L1 - 1}`)}`).join("&"), { headers: gh });
+      const jg = await rg.json(); if (!rg.ok) throw new Error("Google (en-têtes) : " + JSON.stringify(jg));
+      const hds: Record<string, string[]> = {};
+      annees.forEach((t: any, i: number) => { hds[t.title] = canauxDe(jg.valueRanges[i].values?.[0], t.title); });
+      let ajoutes = 0;
+      const write = (data: unknown[]) => fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data }) });
+      for (const t of annees) {
+        const hd = hds[t.title];
+        for (const nom of noms) {
+          if (hd.slice(0, -1).some((x) => norm(x) === norm(nom))) continue;
+          const col = COL0 + hd.length - 1;                                   // position actuelle de « Autres canaux »
+          const ri = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ insertDimension: { range: { sheetId: t.sheetId, dimension: "COLUMNS", startIndex: col, endIndex: col + 1 }, inheritFromBefore: true } }] }) });
+          const ji = await ri.json(); if (!ri.ok) throw new Error(`Google (colonne ${nom}, ${t.title}) : ` + JSON.stringify(ji));
+          const L = colL(col);
+          await write([{ range: `'${t.title}'!${L}${L1 - 2}`, values: [[`=SUM(${L}${L1}:${L}${L2})`]] }, { range: `'${t.title}'!${L}${L1 - 1}`, values: [[nom]] }]);
+          hd.splice(hd.length - 1, 0, nom); ajoutes++;
+        }
+      }
+      // Synthèse : une colonne par canal, qui pointe vers la ligne TOTAL de chaque onglet
+      const syn = tabs.find((t: any) => norm(t.title) === "synthese");
+      if (syn && ajoutes) {
+        const r4 = await (await fetch(`${base}/values/${encodeURIComponent("'" + syn.title + "'!A4:AZ4")}`, { headers: gh })).json();
+        const sh = ((r4.values?.[0] ?? []) as string[]).map(String);
+        const ra = await (await fetch(`${base}/values/${encodeURIComponent("'" + syn.title + "'!A5:A60")}`, { headers: gh })).json();
+        const lignes: [number, string][] = ((ra.values ?? []) as string[][]).map((v, i) => [i + 5, String(v[0] ?? "")] as [number, string]).filter(([, y]) => hds[y]);
+        for (const nom of noms) {
+          if (sh.some((x, j) => j > 5 && norm(x) === norm(nom))) continue;
+          const a = sh.findIndex((x) => norm(x) === "autres canaux"); if (a < 0) continue;
+          const ri = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ insertDimension: { range: { sheetId: syn.sheetId, dimension: "COLUMNS", startIndex: a, endIndex: a + 1 }, inheritFromBefore: true } }] }) });
+          const ji = await ri.json(); if (!ri.ok) throw new Error(`Google (Synthèse, ${nom}) : ` + JSON.stringify(ji));
+          const L = colL(a);
+          await write([{ range: `'${syn.title}'!${L}4`, values: [[nom]] }, ...lignes.map(([row, y]) => ({ range: `'${syn.title}'!${L}${row}`, values: [[`='${y}'!${colL(COL0 + hds[y].findIndex((x, j) => j < hds[y].length - 1 && norm(x) === norm(nom)))}${L1 - 2}`]] }))]);
+          sh.splice(a, 0, nom);
+        }
+      }
+      return ajoutes;
+    };
+
+
+    // Onglet « CA AAAA » : prix unitaire, CA prévu (Qté prévue × prix) et CA réalisé par canal ; recalculé à chaque synchronisation.
+    // Les lignes suivent exactement celles de l'onglet de l'année (mêmes numéros de ligne). Onglet « Synthèse CA » : une ligne par année.
+    const ecrireCA = async (y: string, hd: string[], ids: unknown[][], index: Record<string, number>, agg: Record<string, any>) => {
+      const nom = `CA ${y}`, nc = hd.length, last = colL(6 + nc - 1);
+      const rm = await (await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
+      let tab = (rm.sheets ?? []).map((t: any) => t.properties).find((t: any) => t.title === nom);
+      if (!tab) {
+        const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: nom, gridProperties: { frozenRowCount: 6, frozenColumnCount: 2 } } } }] }) });
+        const j = await r.json(); if (!r.ok) throw new Error("Google (onglet " + nom + ") : " + JSON.stringify(j));
+        tab = j.replies[0].addSheet.properties;
+      }
+      const sid = tab.sheetId;
+      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:${last}${L2}`] }) });
+      const rows: unknown[][] = Array.from({ length: L2 - L1 + 1 }, () => Array(6 + nc).fill(""));
+      const rev: Record<number, string> = {}; for (const [k, i] of Object.entries(index)) rev[i] = k;
+      for (let i = 0; i < rows.length; i++) {
+        const L = L1 + i, a = rev[i] ? agg[rev[i]] : null;
+        if (ids[i][0] === "") continue;
+        const row = rows[i];
+        row[0] = `='${y}'!A${L}`; row[1] = `='${y}'!B${L}`; row[2] = `='${y}'!C${L}`;
+        row[3] = a && a.prix != null ? a.prix : "";
+        row[4] = `=SUM('${y}'!D${L})*D${L}`;   // sans virgule : fonctionne quel que soit le réglage régional du tableur
+        row[5] = `=SUM(G${L}:${last}${L})`;
+        if (a) a.ca.forEach((x: number, j: number) => { row[6 + j] = x ? Math.round(x * 100) / 100 : ""; });
+      }
+      const tot = ["TOTAL", "", "", "", ...Array.from({ length: 2 + nc }, (_, j) => { const c = colL(4 + j); return `=SUM(${c}${L1}:${c}${L2})`; })];
+      const head = ["Espèce", "Variété", "Catégorie", "Prix unitaire (€)", "CA prévu (€)", "CA réalisé (€)", ...hd.map((h) => "CA " + h + " (€)")];
+      const eur = (c0: number, c1: number) => ({ repeatCell: { range: { sheetId: sid, startRowIndex: 4, endRowIndex: L2, startColumnIndex: c0, endColumnIndex: c1 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "#,##0.00 €;-#,##0.00 €;;@" } } }, fields: "userEnteredFormat.numberFormat" } });
+      await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
+        eur(3, 6 + nc),
+        { repeatCell: { range: { sheetId: sid, startRowIndex: 5, endRowIndex: 6, startColumnIndex: 0, endColumnIndex: 6 + nc }, cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } }, backgroundColor: { red: 0.18, green: 0.42, blue: 0.24 }, wrapStrategy: "WRAP" } }, fields: "userEnteredFormat(textFormat,backgroundColor,wrapStrategy)" } },
+        { repeatCell: { range: { sheetId: sid, startRowIndex: 4, endRowIndex: 5, startColumnIndex: 0, endColumnIndex: 6 + nc }, cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: "userEnteredFormat.textFormat.bold" } },
+        { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true, fontSize: 14 } } }, fields: "userEnteredFormat.textFormat" } },
+        { updateDimensionProperties: { range: { sheetId: sid, dimension: "COLUMNS", startIndex: 0, endIndex: 3 }, properties: { pixelSize: 150 }, fields: "pixelSize" } },
+        { updateDimensionProperties: { range: { sheetId: sid, dimension: "COLUMNS", startIndex: 3, endIndex: 6 + nc }, properties: { pixelSize: 105 }, fields: "pixelSize" } },
+      ] }) });
+      const rw = await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
+        { range: `'${nom}'!A1`, values: [[`Chiffre d'affaires ${y}`]] },
+        { range: `'${nom}'!A2`, values: [["Calculé automatiquement : prix du catalogue, CA prévu = Qté prévue × prix, CA réalisé = ventes réellement faites (caisse + retraits). Ne rien saisir ici : l'onglet est réécrit à chaque synchronisation."]] },
+        { range: `'${nom}'!A5:${last}5`, values: [tot] }, { range: `'${nom}'!A6:${last}6`, values: [head] },
+        { range: `'${nom}'!A${L1}:${last}${L2}`, values: rows }] }) });
+      const jw = await rw.json(); if (!rw.ok) throw new Error(`Google (écriture ${nom}) : ` + JSON.stringify(jw));
+      // Synthèse CA : une ligne par année ayant un onglet « CA AAAA »
+      const rt = await (await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
+      const tt = (rt.sheets ?? []).map((t: any) => t.properties);
+      const anneesCA = tt.map((t: any) => t.title).filter((t: string) => /^CA \d{4}$/.test(t)).sort();
+      let syn = tt.find((t: any) => t.title === "Synthèse CA");
+      if (!syn) {
+        const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: "Synthèse CA" } } }] }) });
+        const j = await r.json(); if (!r.ok) throw new Error("Google (Synthèse CA) : " + JSON.stringify(j));
+        syn = j.replies[0].addSheet.properties;
+      }
+      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: ["'Synthèse CA'!A1:D60"] }) });
+      await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
+        { repeatCell: { range: { sheetId: syn.sheetId, startRowIndex: 3, endRowIndex: 60, startColumnIndex: 1, endColumnIndex: 4 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "#,##0.00 €;-#,##0.00 €;;@" } } }, fields: "userEnteredFormat.numberFormat" } },
+        { repeatCell: { range: { sheetId: syn.sheetId, startRowIndex: 2, endRowIndex: 3, startColumnIndex: 0, endColumnIndex: 4 }, cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } }, backgroundColor: { red: 0.18, green: 0.42, blue: 0.24 } } }, fields: "userEnteredFormat(textFormat,backgroundColor)" } },
+        { updateDimensionProperties: { range: { sheetId: syn.sheetId, dimension: "COLUMNS", startIndex: 0, endIndex: 4 }, properties: { pixelSize: 130 }, fields: "pixelSize" } },
+      ] }) });
+      await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
+        { range: "'Synthèse CA'!A1", values: [["Synthèse du chiffre d'affaires par campagne"]] },
+        { range: "'Synthèse CA'!A3:D3", values: [["Campagne", "CA prévu (€)", "CA réalisé (€)", "Réalisé / prévu"]] },
+        { range: `'Synthèse CA'!A4:D${3 + anneesCA.length}`, values: anneesCA.map((t: string) => [t.slice(3), `='${t}'!E5`, `='${t}'!F5`, `=IFERROR(C${4 + anneesCA.indexOf(t)}/B${4 + anneesCA.indexOf(t)})`]) }] }) });
+      await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ repeatCell: { range: { sheetId: syn.sheetId, startRowIndex: 3, endRowIndex: 60, startColumnIndex: 3, endColumnIndex: 4 }, cell: { userEnteredFormat: { numberFormat: { type: "PERCENT", pattern: "0%;-0%;;@" } } }, fields: "userEnteredFormat.numberFormat" } }] }) });
+    };
+
+    // Onglet « Catalogue » : reflet exact du catalogue du site (produit, variété, catégorie, prix, stock, visible) ; réécrit à chaque synchronisation.
+    const ecrireCatalogue = async () => {
+      const { data: ps, error } = await admin.from("produits").select("nom,variete,categorie,prix,stock,actif").order("categorie").order("nom").order("variete");
+      if (error) throw new Error("Base (catalogue) : " + error.message);
+      const rm = await (await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
+      let tab = (rm.sheets ?? []).map((t: any) => t.properties).find((t: any) => t.title === "Catalogue");
+      const nouveau = !tab;
+      if (!tab) {
+        const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: "Catalogue", gridProperties: { frozenRowCount: 3 } } } }] }) });
+        const j = await r.json(); if (!r.ok) throw new Error("Google (onglet Catalogue) : " + JSON.stringify(j));
+        tab = j.replies[0].addSheet.properties;
+      }
+      const sid = tab.sheetId, rows = (ps ?? []) as any[], fin = Math.max(rows.length + 3, 400);
+      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'Catalogue'!A1:F${fin}`] }) });
+      if (nouveau) await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
+        { repeatCell: { range: { sheetId: sid, startRowIndex: 2, endRowIndex: 3, startColumnIndex: 0, endColumnIndex: 6 }, cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } }, backgroundColor: { red: 0.18, green: 0.42, blue: 0.24 } } }, fields: "userEnteredFormat(textFormat,backgroundColor)" } },
+        { repeatCell: { range: { sheetId: sid, startRowIndex: 3, endRowIndex: 1000, startColumnIndex: 3, endColumnIndex: 4 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "#,##0.00 €" } } }, fields: "userEnteredFormat.numberFormat" } },
+        { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true, fontSize: 14 } } }, fields: "userEnteredFormat.textFormat" } },
+        { updateDimensionProperties: { range: { sheetId: sid, dimension: "COLUMNS", startIndex: 0, endIndex: 6 }, properties: { pixelSize: 140 }, fields: "pixelSize" } },
+      ] }) });
+      const maj = new Date().toLocaleString("fr-FR", { timeZone: "Europe/Paris" });
+      const rw = await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "RAW", data: [
+        { range: "'Catalogue'!A1", values: [["Catalogue du site (lecture seule)"]] },
+        { range: "'Catalogue'!A2", values: [[`Mis à jour automatiquement le ${maj}. Pour changer un prix ou un produit : espace lycée › Produits. Ne rien saisir ici.`]] },
+        { range: "'Catalogue'!A3:F3", values: [["Espèce", "Variété", "Catégorie", "Prix unitaire (€)", "Stock", "Visible sur le site"]] },
+        { range: `'Catalogue'!A4:F${3 + rows.length}`, values: rows.map((p) => [p.nom, p.variete ?? "", p.categorie ?? "", Number(p.prix), Number(p.stock ?? 0), p.actif ? "oui" : "non"]) }].filter((d: any) => d.values.length) }) });
+      const jw = await rw.json(); if (!rw.ok) throw new Error("Google (écriture Catalogue) : " + JSON.stringify(jw));
+      return rows.length;
+    };
+
+    // Onglet « Débouchés AAAA » : un tableau des débouchés (canaux) de la campagne : plants vendus, CA, parts, prix moyen. Formules sans virgule.
+    const ecrireDebouches = async (y: string, hd: string[]) => {
+      const nom = `Débouchés ${y}`, n = hd.length, fin = 4 + n;          // lignes 5 .. 4+n = un débouché par ligne (pas de total)
+      const rm = await (await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
+      let tab = (rm.sheets ?? []).map((t: any) => t.properties).find((t: any) => t.title === nom);
+      const nouveau = !tab;
+      if (!tab) {
+        const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: nom } } }] }) });
+        const j = await r.json(); if (!r.ok) throw new Error("Google (onglet " + nom + ") : " + JSON.stringify(j));
+        tab = j.replies[0].addSheet.properties;
+      }
+      const sid = tab.sheetId;
+      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:F60`] }) });
+      if (nouveau) await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
+        { repeatCell: { range: { sheetId: sid, startRowIndex: 3, endRowIndex: 4, startColumnIndex: 0, endColumnIndex: 3 }, cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } }, backgroundColor: { red: 0.18, green: 0.42, blue: 0.24 }, wrapStrategy: "WRAP" } }, fields: "userEnteredFormat(textFormat,backgroundColor,wrapStrategy)" } },
+        { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true, fontSize: 14 } } }, fields: "userEnteredFormat.textFormat" } },
+        { repeatCell: { range: { sheetId: sid, startRowIndex: 4, endRowIndex: 60, startColumnIndex: 2, endColumnIndex: 3 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "#,##0.00 €" } } }, fields: "userEnteredFormat.numberFormat" } },
+        { updateDimensionProperties: { range: { sheetId: sid, dimension: "COLUMNS", startIndex: 0, endIndex: 1 }, properties: { pixelSize: 190 }, fields: "pixelSize" } },
+        { updateDimensionProperties: { range: { sheetId: sid, dimension: "COLUMNS", startIndex: 1, endIndex: 3 }, properties: { pixelSize: 120 }, fields: "pixelSize" } },
+      ] }) });
+      await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ repeatCell: { range: { sheetId: sid, startRowIndex: 4, endRowIndex: 60, startColumnIndex: 0, endColumnIndex: 6 }, cell: { userEnteredFormat: { textFormat: { bold: false } } }, fields: "userEnteredFormat.textFormat.bold" } }] }) });
+      const lignes = hd.map((c, j) => { const L = 5 + j;
+        return [c, `='${y}'!${colL(COL0 + j)}5`, `='CA ${y}'!${colL(6 + j)}5`]; });
+      const rw = await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
+        { range: `'${nom}'!A1`, values: [[`Débouchés de la campagne ${y}`]] },
+        { range: `'${nom}'!A2`, values: [["Un débouché = un canal de vente créé sur le site (espace lycée › Canaux). Plants vendus et CA réalisé se mettent à jour automatiquement ; un nouveau canal apparaît ici tout seul."]] },
+        { range: `'${nom}'!A4:C4`, values: [["Débouché", "Plants vendus", "CA réalisé (€)"]] },
+        { range: `'${nom}'!A5:C${fin}`, values: lignes }] }) });
+      const jw = await rw.json(); if (!rw.ok) throw new Error(`Google (écriture ${nom}) : ` + JSON.stringify(jw));
+    };
+
+    // onglet « Questionnaire AAAA » : résultats anonymes (nombre de réponses par question), réécrit à chaque synchronisation
+    const ecrireQuestionnaire = async (y: string) => {
+      const { data, error } = await admin.rpc("bilan_questionnaire", { p_annee: Number(y), p_token: reg.valeur });
+      if (error) throw new Error("Base (questionnaire) : " + error.message);
+      const nom = `Questionnaire ${y}`;
+      const rm = await (await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
+      let tab = (rm.sheets ?? []).map((t: any) => t.properties).find((t: any) => t.title === nom);
+      if (!tab) {
+        const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: nom } } }] }) });
+        const j = await r.json(); if (!r.ok) throw new Error("Google (onglet " + nom + ") : " + JSON.stringify(j));
+        tab = j.replies[0].addSheet.properties;
+        await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
+          { repeatCell: { range: { sheetId: tab.sheetId, startRowIndex: 3, endRowIndex: 4, startColumnIndex: 0, endColumnIndex: 4 }, cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } }, backgroundColor: { red: 0.18, green: 0.43, blue: 0.24 } } }, fields: "userEnteredFormat(textFormat,backgroundColor)" } },
+          { repeatCell: { range: { sheetId: tab.sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true, fontSize: 14 } } }, fields: "userEnteredFormat.textFormat" } },
+          { updateDimensionProperties: { range: { sheetId: tab.sheetId, dimension: "COLUMNS", startIndex: 0, endIndex: 2 }, properties: { pixelSize: 280 }, fields: "pixelSize" } },
+        ] }) });
+      }
+      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:D500`] }) });
+      const rows: (string | number)[][] = []; let derniere = "", total = 0;
+      for (const r of (data ?? []) as any[]) {
+        total = Math.max(total, Number(r.total) || 0);
+        const q = r.question === derniere ? "" : r.question; derniere = r.question;
+        rows.push([q, r.reponse, Number(r.nb), Number(r.total) > 0 ? Math.round((1000 * Number(r.nb)) / Number(r.total)) / 1000 : 0]);
+      }
+      const fin = 4 + Math.max(rows.length, 1);
+      const rw = await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "RAW", data: [
+        { range: `'${nom}'!A1`, values: [[`Questionnaire de la campagne ${y} — résultats anonymes`]] },
+        { range: `'${nom}'!A2`, values: [["Nombre de réponses par question. Les questions se modifient sur le site (espace lycée › Questionnaire) ; aucune donnée personnelle n'est envoyée ici. Onglet réécrit à chaque synchronisation."]] },
+        { range: `'${nom}'!A4:D4`, values: [["Question", "Réponse", "Nombre", "Part des réponses"]] },
+        ...(rows.length ? [{ range: `'${nom}'!A5:D${fin}`, values: rows }] : []) ] }) });
+      const jw = await rw.json(); if (!rw.ok) throw new Error(`Google (écriture ${nom}) : ` + JSON.stringify(jw));
+      await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ repeatCell: { range: { sheetId: tab.sheetId, startRowIndex: 4, endRowIndex: 500, startColumnIndex: 3, endColumnIndex: 4 }, cell: { userEnteredFormat: { numberFormat: { type: "PERCENT", pattern: "0.0%" } } }, fields: "userEnteredFormat.numberFormat" } }] }) });
+      return rows.length;
+    };
+
+    for (const y of years) {
+      if (Number(y) <= gel) { out[y] = { ignore: "campagne clôturée (données supprimées) : Google Sheet conservé tel quel" }; continue; }
+      const { data, error } = await admin.rpc("bilan_quantites", { p_annee: Number(y), p_token: reg.valeur });
+      if (error) throw new Error("Base : " + error.message);
+      if (!data || !(data as any[]).length) { out[y] = { ignoree: "aucune donnée : onglet conservé tel quel" }; continue; }
+      const cree = await ensureTab(y);
+      const nvCol = await alignerCanaux();
+      const rh = await fetch(`${base}/values/${encodeURIComponent(`'${y}'!F${L1 - 1}:AZ${L1 - 1}`)}`, { headers: gh });
+      const jh = await rh.json(); if (!rh.ok) throw new Error(`Google (en-têtes ${y}) : ` + JSON.stringify(jh));
+      const hd = canauxDe(jh.values?.[0], y), nc = hd.length, lastL = colL(COL0 + nc - 1);   // nc = canaux + « Autres canaux »
+      const agg: Record<string, { espece: string; variete: string; categorie: string; prod: number; can: number[]; ca: number[]; prix: number | null }> = {};
+      for (const r of data as any[]) {
+        const k = norm(r.espece) + "|" + norm(r.variete);
+        const o = agg[k] ??= { espece: r.espece, variete: r.variete ?? "", categorie: r.categorie, prod: 0, can: Array(nc).fill(0), ca: Array(nc).fill(0), prix: null };
+        if (r.prix != null) o.prix = Math.max(o.prix ?? 0, Number(r.prix));
+        if (r.genre === "produite") o.prod += Number(r.qte);
+        else { let i = hd.findIndex((c, j) => j < nc - 1 && norm(c) === norm(r.canal)); if (i < 0) i = nc - 1; o.can[i] += Number(r.qte); o.ca[i] += Number(r.ca ?? 0); }
+      }
+      const q = (rng: string) => `ranges=${encodeURIComponent(`'${y}'!${rng}`)}`;
+      const rg = await fetch(`${base}/values:batchGet?${q(`A${L1}:C${L2}`)}&${q(`E${L1}:${lastL}${L2}`)}`, { headers: gh });
+      const jg = await rg.json(); if (!rg.ok) throw new Error(`Google (lecture ${y}) : ` + JSON.stringify(jg));
+      const pad = (rows: unknown[][] | undefined, w: number) => Array.from({ length: n }, (_, i) => Array.from({ length: w }, (_, j) => (rows?.[i]?.[j] ?? "")));
+      const ids = pad(jg.valueRanges[0].values, 3), vals = pad(jg.valueRanges[1].values, nc + 1);
+      const index: Record<string, number> = {};
+      ids.forEach((r, i) => { if (r[0] !== "") index[norm(r[0]) + "|" + norm(r[1])] = i; });
+      let libre = ids.findIndex((r) => r[0] === ""), ajoutes = 0;
+      for (const k of Object.keys(agg)) {
+        if (k in index || libre < 0) continue;
+        ids[libre] = [agg[k].espece, agg[k].variete, agg[k].categorie]; index[k] = libre; ajoutes++;
+        const d = libre; libre = ids.findIndex((r, i) => i > d && r[0] === "");
+      }
+      for (const [k, i] of Object.entries(index)) { if (agg[k]) ids[i][2] = agg[k].categorie; }   // la catégorie suit le site (renommage d'une catégorie)
+      for (const [k, i] of Object.entries(index)) { const a = agg[k]; vals[i] = a ? [a.prod || "", ...a.can.map((x) => x || "")] : Array(nc + 1).fill(""); }
+      const rw = await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "RAW", data: [
+        { range: `'${y}'!A${L1}:C${L2}`, values: ids }, { range: `'${y}'!E${L1}:${lastL}${L2}`, values: vals }] }) });
+      const jw = await rw.json(); if (!rw.ok) throw new Error(`Google (écriture ${y}) : ` + JSON.stringify(jw));
+      await ecrireCA(y, hd, ids, index, agg);
+      await ecrireDebouches(y, hd);
+      let nq = 0; try { nq = await ecrireQuestionnaire(y); } catch (e) { nq = -1; out[y + "_questionnaire"] = String((e as Error).message ?? e); }
+      out[y] = { produitsAvecDonnees: Object.keys(agg).length, reponsesQuestionnaire: nq, produitsAjoutes: ajoutes, ...(cree ? { ongletCree: true } : {}), ...(nvCol ? { colonnesCanauxAjoutees: nvCol } : {}) };
+    }
+    out.catalogue = { produits: await ecrireCatalogue() };
+    return json({ ok: true, annees: out });
+  } catch (e) { return json({ error: String((e as Error).message ?? e) }, 500); }
+});
