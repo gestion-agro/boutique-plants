@@ -237,7 +237,9 @@ async function ventesCaisse(box) {
   du.onchange = au.onchange = charge;
   const sync = h('button', { onclick: async () => { sync.disabled = true; sync.textContent = 'Mise à jour…'; const { data, error } = await sb.functions.invoke('sync-sheet', { body: {} });
     sync.disabled = false; sync.textContent = 'Mettre à jour le Google Sheet';
-    alert(error ? 'Échec : ' + (error.context ? await error.context.text().catch(() => error.message) : error.message) : 'Google Sheet mis à jour : ' + JSON.stringify(data.annees)); } }, 'Mettre à jour le Google Sheet');
+    if (error) { const msg = error.context ? await error.context.text().catch(() => error.message) : error.message; dialogue('Échec de la mise à jour', h('p', { class: 'err' }, msg), () => ''); return; }
+    const lignes = Object.entries(data.annees || {}).map(([cle, v]) => h('p', {}, h('b', {}, cle), ' : ', v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k} ${x}`).join(', ') : String(v)));
+    dialogue('Google Sheet mis à jour', h('div', {}, lignes.length ? lignes : h('p', { class: 'mut' }, 'Aucun détail.')), () => ''); } }, 'Mettre à jour le Google Sheet');
   box.replaceChildren(h('div', { class: 'bar', style: 'align-items:flex-end' }, h('label', {}, 'Du', du), h('label', {}, 'Au', au), sync), out); await charge();
 }
 
