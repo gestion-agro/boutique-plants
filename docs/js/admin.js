@@ -395,7 +395,10 @@ async function produitsView(box) {
     rapport.append(...[creesSecteurs.length && h('p', {}, 'Secteurs créés : ' + creesSecteurs.join(', ') + ' (vérifiez qu\'il n\'y a pas de faute de frappe).'),
       erreurs.length ? h('div', {}, h('p', { class: 'err' }, `${erreurs.length} ligne(s) non importée(s) :`), h('ul', { style: 'max-height:220px;overflow:auto' }, erreurs.map((t) => h('li', {}, t)))) : h('p', { class: 'ok' }, 'Aucune erreur.')].filter(Boolean));
     fin.append(h('button', { class: 'pri', onclick: () => { dlg.close(); dlg.remove(); show(); } }, 'Fermer')); } });
-  const modele = async () => { const buf = await buildTemplate(C.CODE_MODELE || 'plants', [], SECT.map((x) => x.nom)); download('modele_produits.xlsx', buf, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); };
+  const modele = async () => {
+    // un BTSA 2 ne doit voir dans les listes déroulantes du modèle que ses propres catégories/secteurs
+    const secteursAutorises = estBtsa2() ? SECT.filter((s) => MES.some((m) => m.categorie === s.categorie && (m.secteur_id === null || m.secteur_id === s.id))) : SECT;
+    const buf = await buildTemplate(C.CODE_MODELE || 'plants', [], secteursAutorises.map((x) => x.nom)); download('modele_produits.xlsx', buf, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); };
   const photoBtn = (p) => { const inp = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async (e) => { const file = e.target.files[0]; if (!file) return;
     try { const url = await uploadPhoto(file); const { error } = await sb.from('produits').update({ image_url: url }).eq('id', p.id); if (error) throw error; show(); } catch (x) { notif('Photo : ' + x.message, 'err'); } } });
     return h('span', {}, p.image_url && h('img', { src: p.image_url, alt: '', style: 'width:36px;height:36px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:4px' }), h('button', { onclick: () => inp.click() }, p.image_url ? 'Changer' : 'Ajouter'), inp); };
@@ -437,7 +440,7 @@ async function produitsView(box) {
     cform, cmsg, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Catégorie', 'Contenu', ''].map((x) => h('th', {}, x))), cats.map(cligne))));
   box.replaceChildren(ecriture ? h('details', { class: 'panel' }, h('summary', {}, h('b', {}, '+ Nouveau produit')), f) : h('p', { class: 'mut' }, 'Catalogue en lecture seule : les produits sont créés et modifiés par les Bachelor et les professeurs (BTSA 2 pour leurs catégories).'),
     estCatalogue() ? catPanel : '', attribPanel,
-    h('div', { class: 'bar' }, ...(estCatalogue() ? [h('button', { onclick: modele }, 'Télécharger le modèle Excel'), h('button', { onclick: () => imp.click() }, 'Importer (Excel ou CSV)'), imp] : []),
+    h('div', { class: 'bar' }, ...(ecriture ? [h('button', { onclick: modele }, 'Télécharger le modèle Excel'), h('button', { onclick: () => imp.click() }, 'Importer (Excel ou CSV)'), imp] : []),
       h('button', { onclick: () => download('produits.csv', toCSV(rows.map((p) => ({ espece: p.nom, categorie: p.categorie, secteur: nomSecteur(p.secteur_id), variete: p.variete, prix: p.prix, stock: p.stock, description: p.description, lien_photo: p.image_url, visible: p.actif ? 'oui' : 'non' })))) }, 'Exporter CSV')),
     dataTable('produits', colsF, rows, { actif: 'oui' }));
 }
