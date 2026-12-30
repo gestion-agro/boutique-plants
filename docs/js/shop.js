@@ -44,9 +44,11 @@ function render() {
   const box = document.getElementById('liste'); box.replaceChildren();
   document.getElementById('vide').hidden = l.length > 0;
   for (const p of l) {
-    const ep = p.stock <= 0, ic = ICON[p.categorie.toLowerCase()] || '🌱';
+    const ep = p.stock <= 0, ic = ICON[p.categorie.toLowerCase()] || '🌱', greffe = /greff/i.test(p.variete || '');
     box.append(h('div', { class: 'card', 'data-cat': p.categorie.toLowerCase() },
-      p.image_url ? h('img', { src: p.image_url, alt: p.nom, loading: 'lazy', onerror: (e) => e.target.replaceWith(h('div', { class: 'ph' }, ic)) }) : h('div', { class: 'ph' }, ic),
+      h('div', { class: 'imgwrap' },
+        p.image_url ? h('img', { src: p.image_url, alt: p.nom, loading: 'lazy', onerror: (e) => e.target.replaceWith(h('div', { class: 'ph' }, ic)) }) : h('div', { class: 'ph' }, ic),
+        greffe && h('span', { class: 'badge-greffe' }, 'Greffé')),
       h('div', { class: 'body' },
         h('span', { class: 'tag' }, p.categorie),
         h('span', { class: 'nom' }, p.nom),
