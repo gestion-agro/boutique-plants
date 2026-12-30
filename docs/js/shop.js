@@ -48,7 +48,7 @@ function render() {
     box.append(h('div', { class: 'card', 'data-cat': p.categorie.toLowerCase() },
       h('div', { class: 'imgwrap' },
         p.image_url ? h('img', { src: p.image_url, alt: p.nom, loading: 'lazy', onerror: (e) => e.target.replaceWith(h('div', { class: 'ph' }, ic)) }) : h('div', { class: 'ph' }, ic),
-        greffe && h('span', { class: 'badge-greffe' }, 'Greffé')),
+        greffe && h('span', { class: 'ribbon-greffe' }, 'Greffé')),
       h('div', { class: 'body' },
         h('span', { class: 'tag' }, p.categorie),
         h('span', { class: 'nom' }, p.nom),
