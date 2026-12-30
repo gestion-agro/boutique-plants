@@ -12,7 +12,7 @@ const nomSecteur = (id) => SECT.find((s) => s.id === id)?.nom || '';
 // liste « Secteur » liée à la liste des catégories ; masquée quand la catégorie n'a pas de secteur
 function secteurChamp(catSel, courant) {
   const sel = h('select', { name: 'secteur' }), lab = h('label', {}, 'Secteur (optionnel)', sel,
-    h('small', { class: 'mut' }, 'Sous-catégorie interne, jamais visible des clients : sert uniquement à répartir les produits entre BTSA 2 (onglet « Secteurs et attribution » ci-dessous).'));
+    !estBtsa2() && h('small', { class: 'mut' }, 'Sous-catégorie interne, jamais visible des clients : sert uniquement à répartir les produits entre BTSA 2 (onglet « Secteurs et attribution » ci-dessous).'));
   const maj = () => { const cat = catSel.value, entiere = !estBtsa2() || MES.some((m) => m.categorie === cat && m.secteur_id === null);
     const liste = SECT.filter((s) => s.categorie === cat && (entiere || MES.some((m) => m.secteur_id === s.id)));
     sel.replaceChildren(...(entiere ? [h('option', { value: '' }, '— aucun —')] : []), ...liste.map((s) => h('option', { value: s.id, selected: s.id === courant }, s.nom))); lab.hidden = !liste.length; };
@@ -412,7 +412,7 @@ async function produitsView(box) {
     ecriture && { key: 'photo', label: 'Photo', sort: false, filter: false, render: photoBtn },
     { key: 'nom', label: 'Espèce' }, { key: 'variete', label: 'Variété', get: (p) => p.variete || '' },
     { key: 'categorie', label: 'Catégorie', type: 'select' },
-    SECT.length > 0 && { key: 'secteur', label: 'Secteur', type: 'select', get: (p) => nomSecteur(p.secteur_id) },
+    SECT.length > 0 && !estBtsa2() && { key: 'secteur', label: 'Secteur', type: 'select', get: (p) => nomSecteur(p.secteur_id) },
     { key: 'prix', label: 'Prix €', type: 'num', render: (p) => h('input', { type: 'number', step: '0.01', value: p.prix, style: 'width:90px', onchange: async (e) => { const { error } = await sb.from('produits').update({ prix: +e.target.value }).eq('id', p.id); if (error) notif(error.message, 'err'); else p.prix = +e.target.value; } }) },
     { key: 'actif', label: 'Visible', type: 'select', get: (p) => (p.actif ? 'oui' : 'non'), render: visibleBox },
     { key: 'act', label: '', sort: false, filter: false, render: (p) => h('span', {}, h('button', { onclick: () => editProduit(p) }, 'Modifier'), (estCatalogue() || estBtsa2()) && h('button', { class: 'bad', onclick: () => suppr(p) }, 'Supprimer')) }];
