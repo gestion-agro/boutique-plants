@@ -870,7 +870,7 @@ async function questionnaireView(box) {
   const carte = (q, i) => {
     const lib = h('input', { value: q.libelle, maxlength: 120, 'aria-label': 'Question' }), typ = h('select', { 'aria-label': 'Type de réponse' }, TYPES.map(([v, l]) => h('option', { value: v, selected: q.type === v }, l)));
     const opt = h('textarea', { rows: 4, 'aria-label': 'Choix possibles' }, q.options || ''), ob = h('input', { type: 'checkbox', checked: q.obligatoire }), ac = h('input', { type: 'checkbox', checked: q.actif });
-    const lopt = h('label', {}, '', opt), maj = () => { lopt.firstChild.textContent = 'Réponses possibles (une par ligne)'; lopt.hidden = typ.value !== 'choix'; }; typ.onchange = maj; maj();
+    const lopt = h('label', {}, '', opt), maj = () => { lopt.firstChild.textContent = 'Réponses possibles (une par ligne)'; lopt.style.display = typ.value !== 'choix' ? 'none' : 'flex'; }; typ.onchange = maj; maj();
     return h('div', { class: 'panel' }, h('div', { class: 'cols' }, h('label', {}, 'Question', lib), h('label', {}, 'Type de réponse', typ), lopt),
       h('div', { class: 'bar' }, h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ob, 'Obligatoire'), h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ac, 'Affichée sur le site'),
         h('button', { class: 'pri', onclick: async () => { if (lib.value.trim().length < 2) return notif('Question trop courte');
@@ -881,7 +881,7 @@ async function questionnaireView(box) {
           const { error } = await sb.from('questions').delete().eq('id', q.id); if (error) return notif(error.message); noter('Questionnaire : question supprimée', q.libelle); show(); } }, 'Supprimer')));
   };
   const nl = h('input', { name: 'libelle', required: true, maxlength: 120, placeholder: 'ex. Comment avez-vous connu la vente ?' }), nt = h('select', {}, TYPES.map(([v, l]) => h('option', { value: v }, l))), no = h('textarea', { rows: 3, placeholder: 'Une réponse par ligne' });
-  const lnew = h('label', { hidden: true }, 'Réponses possibles (une par ligne)', no); nt.onchange = () => { lnew.hidden = nt.value !== 'choix'; no.required = nt.value === 'choix'; };
+  const lnew = h('label', { style: 'display:none' }, 'Réponses possibles (une par ligne)', no); nt.onchange = () => { lnew.style.display = nt.value !== 'choix' ? 'none' : 'flex'; no.required = nt.value === 'choix'; };
   const add = h('form', { class: 'panel', onsubmit: async (e) => { e.preventDefault();
     const { error } = await sb.from('questions').insert({ libelle: nl.value.trim(), type: nt.value, options: nt.value === 'choix' ? no.value.trim() : '', ordre: qs.length + 1 });
     if (error) return notif(error.message); noter('Questionnaire : question ajoutée', nl.value.trim()); show(); } },
