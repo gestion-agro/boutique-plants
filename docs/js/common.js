@@ -80,11 +80,46 @@ async function monCompte() {
 (function () { const set = () => { const hd = document.querySelector('header'); if (hd) document.documentElement.style.setProperty('--hh', hd.offsetHeight + 'px'); };
   addEventListener('load', set); addEventListener('resize', set); setTimeout(set, 400); if (window.ResizeObserver) addEventListener('DOMContentLoaded', () => { const hd = document.querySelector('header'); if (hd) new ResizeObserver(set).observe(hd); }); })();
 
-// petite notification en bas d'écran
+// petite notification en bas d'écran ; type 'err' = plus visible et reste affichée plus longtemps
 let notifT;
-function notif(msg) {
+function notif(msg, type) {
   let t = document.getElementById('toast'); if (!t) { t = h('div', { id: 'toast', role: 'status' }); document.body.append(t); }
-  t.textContent = msg; t.classList.add('show'); clearTimeout(notifT); notifT = setTimeout(() => t.classList.remove('show'), 2600);
+  t.textContent = msg; t.classList.toggle('err', type === 'err'); t.classList.add('show');
+  clearTimeout(notifT); notifT = setTimeout(() => t.classList.remove('show'), type === 'err' ? 4200 : 2600);
+}
+
+// ---- remplace les popup système (confirm/alert/prompt), qui ne peuvent pas être mises en forme et bloquent
+// tout le navigateur, par des boîtes de dialogue cohérentes avec le reste du site (mêmes boutons, mêmes styles) ----
+function modale(titre, contenu, boutons) {
+  return new Promise((resolve) => {
+    let val;
+    const dlg = h('dialog');
+    const close = (v) => { val = v; dlg.close(); };
+    dlg.addEventListener('close', () => { dlg.remove(); resolve(val); });
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });   // clic en dehors du cadre = Annuler
+    const form = h('form', { onsubmit: (e) => { e.preventDefault(); form.querySelector('button.pri')?.click(); } },
+      h('h2', { style: 'margin-top:0' }, titre), contenu, h('div', { class: 'bar', style: 'margin-top:12px' }, boutons(close)));
+    dlg.append(form); document.body.append(dlg); dlg.showModal();
+    (form.querySelector('input,textarea,select') || form.querySelector('button.pri'))?.focus();
+  });
+}
+// remplace confirm(message) : Promise<boolean>
+function confirmer(message, { titre = 'Confirmer', oui = 'Confirmer', non = 'Annuler' } = {}) {
+  return modale(titre, h('p', {}, message), (close) => [
+    h('button', { type: 'button', onclick: () => close(false) }, non),
+    h('button', { class: 'pri', onclick: () => close(true) }, oui)]);
+}
+// remplace alert(message) : Promise<void>, résolue à la fermeture (bouton OK, Échap ou clic dehors)
+function alerter(message, { titre = 'Information' } = {}) {
+  return modale(titre, message.nodeType ? message : h('p', {}, message), (close) => [h('button', { class: 'pri', onclick: () => close() }, 'OK')]);
+}
+// remplace prompt(message, defaut) : Promise<string|null> (null si annulé) ; avec `mot`, le bouton Valider
+// reste bloqué tant que le texte tapé n'est pas exactement égal à `mot` (remplace le "tapez SUPPRIMER" par prompt)
+function demanderTexte(message, { titre = 'Saisie', defaut = '', placeholder = '', mot = null } = {}) {
+  const inp = h('input', { value: defaut, placeholder }), err = h('p', { class: 'err' });
+  return modale(titre, h('div', {}, message ? h('p', {}, message) : '', h('label', {}, mot ? `Tapez ${mot} pour confirmer` : 'Valeur', inp), err),
+    (close) => [h('button', { type: 'button', onclick: () => close(null) }, 'Annuler'),
+      h('button', { class: 'pri', onclick: () => { if (mot && inp.value !== mot) { err.textContent = `Ne correspond pas à « ${mot} ».`; return; } close(inp.value); } }, 'Valider')]);
 }
 
 // ---- Accessibilité : libellés manquants (champs créés dynamiquement) ----

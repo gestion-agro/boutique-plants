@@ -106,10 +106,10 @@ async function commandes(box) {
           r.statut === 'validee' && !enCours(r) && h('button', { class: 'pri', onclick: () => preparer(r) }, 'Préparer'),
           enCours(r) && r.prepare_par !== me.id && h('button', { disabled: true }, 'En préparation'),
           enCours(r) && r.prepare_par === me.id && h('button', { class: 'pri', onclick: () => show() }, 'Reprendre ma préparation'),
-          enCours(r) && estProf() && h('button', { class: 'bad', onclick: () => confirm(`Libérer la préparation de ${qui(r)} ?`) && liberer(r) }, 'Libérer'),
+          enCours(r) && estProf() && h('button', { class: 'bad', onclick: async () => { if (await confirmer(`Libérer la préparation de ${qui(r)} ?`)) liberer(r); } }, 'Libérer'),
           r.statut === 'preparee' && h('button', { class: 'pri', onclick: () => retirer(r) }, 'Retirée + payée'),
           r.statut === 'retiree' && r.moyen_paiement === 'virement' && !r.paye && h('button', { class: 'pri', onclick: () => virementRecu(r) }, 'Virement reçu'),
-          ['en_attente', 'validee', 'preparee'].includes(r.statut) && h('button', { class: 'bad', onclick: () => confirm('Annuler la commande ? Le stock sera remis à jour.') && act(r, 'annulee') }, 'Annuler')];
+          ['en_attente', 'validee', 'preparee'].includes(r.statut) && h('button', { class: 'bad', onclick: async () => { if (await confirmer('Annuler la commande ? Le stock sera remis à jour.')) act(r, 'annulee'); } }, 'Annuler')];
   const BADGE = { en_attente: 'att', validee: 'val', preparee: 'pre', retiree: 'ret', annulee: 'ann' };
   const carte = (r) => {
     const rt = r.creneaux, lignes = r.commande_lignes;
@@ -140,7 +140,7 @@ async function commandes(box) {
         h('td', {}, btns(r))))),
     h('div', { class: 'cmd-c' }, l.map(carte)));
   };
-  async function virementRecu(r) { if (!confirm(`Confirmer la réception du virement de ${eur(aPayer(r))} ?`)) return; const { error } = await sb.rpc('confirmer_virement', { p_commande: r.id }); if (error) { info.className = 'err'; info.textContent = error.message; } else show(); }
+  async function virementRecu(r) { if (!(await confirmer(`Confirmer la réception du virement de ${eur(aPayer(r))} ?`))) return; const { error } = await sb.rpc('confirmer_virement', { p_commande: r.id }); if (error) { info.className = 'err'; info.textContent = error.message; } else show(); }
   function retirer(r) {
     const moy = h('select', {}, Object.entries(MOYEN).map(([k, v]) => h('option', { value: k }, v))), msg = h('p', { class: 'err' });
     dialogue(`Retrait de la commande de ${r.clients.prenom} ${r.clients.nom}`, h('div', {}, h('p', {}, 'Montant à encaisser : ', h('b', { class: 'big' }, eur(aPayer(r)))), h('p', { class: 'mut' }, 'Espèces, carte bancaire ou virement (CSE). Pas de chèque. Un virement reste « à recevoir » jusqu\'à sa confirmation.'), h('label', {}, 'Moyen de paiement', moy), msg),
@@ -154,7 +154,7 @@ async function commandes(box) {
   async function act(r, s) {
     info.className = 'mut'; info.textContent = '…'; const e1 = (await sb.rpc('changer_statut', { p_commande: r.id, p_statut: s })).error;
     if (e1) { info.textContent = e1.message; info.className = 'err'; return; }
-    if (s === 'validee') { const { error } = await sb.functions.invoke('send-confirmation', { body: { commande_id: r.id } }); if (error) { alert('Commande validée, mais e-mail non envoyé : ' + await fnError(error)); } }
+    if (s === 'validee') { const { error } = await sb.functions.invoke('send-confirmation', { body: { commande_id: r.id } }); if (error) { notif('Commande validée, mais e-mail non envoyé : ' + await fnError(error), 'err'); } }
     show();
   }
   filt.onchange = draw; draw();
@@ -199,7 +199,7 @@ async function prepScreen(box, pend) {
     const { error } = await sb.rpc('finaliser_preparation', { p_commande: c.id, p_commentaire: com.value, p_comptage: L.map((l, i) => ({ produit_id: l.produit_id, quantite: +cnt[i].value, remplacement: c.substitution && remSel[i].value && +remQ[i].value > 0 ? { produit_id: remSel[i].value, quantite: +remQ[i].value } : null })) });
     if (error) { msg.textContent = error.message; fin.disabled = false; return; } show();
   };
-  const lib = h('button', { class: 'bad', onclick: async () => { if (!confirm('Libérer cette préparation sans la finaliser ?')) return; const { error } = await sb.rpc('liberer_preparation', { p_commande: c.id }); if (error) alert(error.message); else show(); } }, 'Libérer sans finaliser');
+  const lib = h('button', { class: 'bad', onclick: async () => { if (!(await confirmer('Libérer cette préparation sans la finaliser ?'))) return; const { error } = await sb.rpc('liberer_preparation', { p_commande: c.id }); if (error) notif(error.message, 'err'); else show(); } }, 'Libérer sans finaliser');
   L.forEach((l, i) => { trs[i] = h('tr', {}, h('td', { 'data-l': '' }, h('b', {}, l.nom)), h('td', { class: 'num', 'data-l': 'Commandé' }, h('b', { style: 'font-size:1.2rem' }, l.quantite)), h('td', { class: 'num', 'data-l': 'Prix' }, eur(l.prix)), h('td', { class: 'num', 'data-l': 'Total' }, eur(l.quantite * l.prix)), h('td', { 'data-l': 'Compté' }, cnt[i]), marks[i], h('td', { 'data-l': '' }, remBox[i])); });
   marks.forEach((m) => m.setAttribute('data-l', ''));
   box.replaceChildren(
@@ -324,7 +324,7 @@ function visibleBox(p) {
     const v = cb.checked; cb.disabled = true;
     const { data, error } = await sb.from('produits').update({ actif: v }).eq('id', p.id).select('id,nom,variete');
     cb.disabled = false;
-    if (error || !data || data.length !== 1) { cb.checked = !v; alert(error ? error.message : 'Modification non appliquée.'); return; }
+    if (error || !data || data.length !== 1) { cb.checked = !v; notif(error ? error.message : 'Modification non appliquée.', 'err'); return; }
     p.actif = v; notif(`${libP(data[0])} : ${v ? 'visible' : 'masqué'} sur la boutique`); } });
   return cb;
 }
@@ -341,9 +341,9 @@ async function produitsView(box) {
   const ecriture = peutEcrireProduits();
   const fcat = h('select', { name: 'categorie' }, CATEGORIES.map((c) => h('option', {}, c))), fsec = secteurChamp(fcat, null);
   const f = h('form', { onsubmit: async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f)); const file = f.photo.files[0];
-    let url = d.image_url || null; try { if (file) url = await uploadPhoto(file); } catch (x) { return alert('Photo : ' + x.message); }
+    let url = d.image_url || null; try { if (file) url = await uploadPhoto(file); } catch (x) { return notif('Photo : ' + x.message, 'err'); }
     const { data, error } = await sb.from('produits').insert({ nom: d.nom, categorie: d.categorie, secteur_id: d.secteur || null, variete: d.variete || null, prix: +d.prix, description: d.description || null, image_url: url }).select().single();
-    if (error) return alert(error.message); if (+d.stock > 0) must(await sb.rpc('ajuster_stock', { p_produit: data.id, p_delta: +d.stock, p_motif: 'stock initial' })); show(); } },
+    if (error) return notif(error.message, 'err'); if (+d.stock > 0) must(await sb.rpc('ajuster_stock', { p_produit: data.id, p_delta: +d.stock, p_motif: 'stock initial' })); show(); } },
     h('div', { class: 'cols' },
       h('label', {}, 'Espèce (ex. Tomate)', h('input', { name: 'nom', required: true })), h('label', {}, 'Variété (ex. Cœur de bœuf)', h('input', { name: 'variete' })),
       h('label', {}, 'Catégorie', fcat, h('small', { class: 'mut' }, 'Modifiable (renommer, ajouter, supprimer) dans « Catégories de produits » ci-dessous.')), fsec.lab,
@@ -354,7 +354,7 @@ async function produitsView(box) {
       h('label', { style: 'grid-column:1/-1' }, 'Description (Entrée = nouvelle ligne)', h('textarea', { name: 'description', rows: 4 }))), h('button', { class: 'pri' }, 'Ajouter'));
   const imp = h('input', { type: 'file', accept: '.xlsx,.csv', hidden: true, onchange: async (e) => {
     const file = e.target.files[0]; if (!file) return; e.target.value = '';
-    let list; try { list = /\.xlsx$/i.test(file.name) ? await readXlsxRows(await file.arrayBuffer()) : parseCSV(await file.text()); } catch (x) { return alert('Fichier illisible : ' + x.message); }
+    let list; try { list = /\.xlsx$/i.test(file.name) ? await readXlsxRows(await file.arrayBuffer()) : parseCSV(await file.text()); } catch (x) { return notif('Fichier illisible : ' + x.message, 'err'); }
     // fenêtre de suivi : on voit ce que fait l'import, étape par étape
     const dlg = h('dialog', { style: 'width:min(560px,92vw)' }), etape = h('p', { role: 'status', style: 'font-weight:600' }), bar = h('progress', { max: 1, value: 0, style: 'width:100%' }), rapport = h('div'), fin = h('div', { class: 'bar' });
     dlg.addEventListener('cancel', (ev) => ev.preventDefault());
@@ -397,23 +397,23 @@ async function produitsView(box) {
     fin.append(h('button', { class: 'pri', onclick: () => { dlg.close(); dlg.remove(); show(); } }, 'Fermer')); } });
   const modele = async () => { const buf = await buildTemplate(C.CODE_MODELE || 'plants', [], SECT.map((x) => x.nom)); download('modele_produits.xlsx', buf, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); };
   const photoBtn = (p) => { const inp = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async (e) => { const file = e.target.files[0]; if (!file) return;
-    try { const url = await uploadPhoto(file); const { error } = await sb.from('produits').update({ image_url: url }).eq('id', p.id); if (error) throw error; show(); } catch (x) { alert('Photo : ' + x.message); } } });
+    try { const url = await uploadPhoto(file); const { error } = await sb.from('produits').update({ image_url: url }).eq('id', p.id); if (error) throw error; show(); } catch (x) { notif('Photo : ' + x.message, 'err'); } } });
     return h('span', {}, p.image_url && h('img', { src: p.image_url, alt: '', style: 'width:36px;height:36px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:4px' }), h('button', { onclick: () => inp.click() }, p.image_url ? 'Changer' : 'Ajouter'), inp); };
-  const suppr = async (p) => { if (!confirm(`Supprimer définitivement « ${libP(p)} » ?`)) return;
+  const suppr = async (p) => { if (!(await confirmer(`Supprimer définitivement « ${libP(p)} » ?`))) return;
     const { error } = await sb.rpc('supprimer_produit', { p_id: p.id });
     if (!error) { noter('Produit supprimé', libP(p)); return show(); }
     if (/foreign key|historique|violates|déjà été commandé|vendu/i.test(error.message)) {   // produit déjà vendu ou avec mouvements de stock : on propose de le masquer
-      if (!confirm(`« ${libP(p)} » ne peut pas être supprimé : il a un historique (commandes, ventes ou stock) qu'il faut conserver.\n\nLe masquer de la boutique à la place ?`)) return;
-      const r = await sb.from('produits').update({ actif: false }).eq('id', p.id).select(); if (r.error || !r.data?.length) return alert(r.error ? r.error.message : 'Modification non appliquée.');
+      if (!(await confirmer(`« ${libP(p)} » ne peut pas être supprimé : il a un historique (commandes, ventes ou stock) qu'il faut conserver.\n\nLe masquer de la boutique à la place ?`))) return;
+      const r = await sb.from('produits').update({ actif: false }).eq('id', p.id).select(); if (r.error || !r.data?.length) return notif(r.error ? r.error.message : 'Modification non appliquée.', 'err');
       noter('Produit masqué (suppression impossible)', libP(p)); return show();
     }
-    alert(error.message); };
+    notif(error.message, 'err'); };
   const cols = [
     ecriture && { key: 'photo', label: 'Photo', sort: false, filter: false, render: photoBtn },
     { key: 'nom', label: 'Espèce' }, { key: 'variete', label: 'Variété', get: (p) => p.variete || '' },
     { key: 'categorie', label: 'Catégorie', type: 'select' },
     SECT.length > 0 && { key: 'secteur', label: 'Secteur', type: 'select', get: (p) => nomSecteur(p.secteur_id) },
-    { key: 'prix', label: 'Prix €', type: 'num', render: (p) => h('input', { type: 'number', step: '0.01', value: p.prix, style: 'width:90px', onchange: async (e) => { const { error } = await sb.from('produits').update({ prix: +e.target.value }).eq('id', p.id); if (error) alert(error.message); else p.prix = +e.target.value; } }) },
+    { key: 'prix', label: 'Prix €', type: 'num', render: (p) => h('input', { type: 'number', step: '0.01', value: p.prix, style: 'width:90px', onchange: async (e) => { const { error } = await sb.from('produits').update({ prix: +e.target.value }).eq('id', p.id); if (error) notif(error.message, 'err'); else p.prix = +e.target.value; } }) },
     { key: 'actif', label: 'Visible', type: 'select', get: (p) => (p.actif ? 'oui' : 'non'), render: visibleBox },
     { key: 'act', label: '', sort: false, filter: false, render: (p) => h('span', {}, h('button', { onclick: () => editProduit(p) }, 'Modifier'), (estCatalogue() || estBtsa2()) && h('button', { class: 'bad', onclick: () => suppr(p) }, 'Supprimer')) }];
   const colsF = cols.filter(Boolean).filter((c) => ecriture || c.key !== 'act'); if (!ecriture) colsF.forEach((c) => { if (c.key === 'prix' || c.key === 'actif') delete c.render; });
@@ -426,12 +426,12 @@ async function produitsView(box) {
     h('label', {}, 'Nouvelle catégorie', h('input', { name: 'cnom', required: true, maxlength: 40, placeholder: 'ex. Arbustes' })),
     h('label', {}, 'Icône (emoji)', h('input', { name: 'cico', maxlength: 4, size: 4, placeholder: '🌳' })), h('button', { class: 'pri' }, 'Ajouter la catégorie'));
   const cligne = (c) => h('tr', {}, h('td', {}, (c.icone || '🌱') + ' ' + c.nom), h('td', {}, compte(c.nom) + ' produit(s)'), h('td', {},
-    h('button', { onclick: async () => { const n = prompt('Nouveau nom de la catégorie (ses ' + compte(c.nom) + ' produit(s) suivent) :', c.nom); if (!n || n.trim() === c.nom) return;
-      const { error } = await sb.rpc('renommer_categorie', { p_ancien: c.nom, p_nouveau: n }); if (error) { notif(error.message); return; } notif('Catégorie renommée'); show(); } }, 'Renommer'),
-    h('button', { onclick: async () => { const i = prompt('Icône (un emoji) :', c.icone || '🌱'); if (!i || !i.trim()) return;
-      const { error } = await sb.from('categories').update({ icone: i.trim() }).eq('nom', c.nom); if (error) { notif(error.message); return; } notif('Icône modifiée'); show(); } }, 'Icône'),
-    h('button', { class: 'bad', onclick: async () => { if (!confirm(`Supprimer la catégorie « ${c.nom} » ?`)) return;
-      const { error } = await sb.rpc('supprimer_categorie', { p_nom: c.nom }); if (error) { notif(error.message); return; } notif('Catégorie supprimée'); show(); } }, 'Supprimer')));
+    h('button', { onclick: async () => { const n = await demanderTexte(`Nouveau nom de la catégorie (ses ${compte(c.nom)} produit(s) suivent) :`, { titre: 'Renommer la catégorie', defaut: c.nom }); if (!n || !n.trim() || n.trim() === c.nom) return;
+      const { error } = await sb.rpc('renommer_categorie', { p_ancien: c.nom, p_nouveau: n }); if (error) { notif(error.message, 'err'); return; } notif('Catégorie renommée'); show(); } }, 'Renommer'),
+    h('button', { onclick: async () => { const i = await demanderTexte('Icône (un emoji) :', { titre: 'Icône de la catégorie', defaut: c.icone || '🌱' }); if (!i || !i.trim()) return;
+      const { error } = await sb.from('categories').update({ icone: i.trim() }).eq('nom', c.nom); if (error) { notif(error.message, 'err'); return; } notif('Icône modifiée'); show(); } }, 'Icône'),
+    h('button', { class: 'bad', onclick: async () => { if (!(await confirmer(`Supprimer la catégorie « ${c.nom} » ?`))) return;
+      const { error } = await sb.rpc('supprimer_categorie', { p_nom: c.nom }); if (error) { notif(error.message, 'err'); return; } notif('Catégorie supprimée'); show(); } }, 'Supprimer')));
   const catPanel = h('details', { class: 'panel' }, h('summary', {}, h('b', {}, 'Catégories de produits')),
     h('p', { class: 'mut' }, 'Les catégories servent de filtres sur la boutique et la caisse. Une catégorie ne peut être supprimée que si elle ne contient plus aucun produit ; sinon, renommez-la.'),
     cform, cmsg, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Catégorie', 'Contenu', ''].map((x) => h('th', {}, x))), cats.map(cligne))));
@@ -447,8 +447,13 @@ async function stock(box) {
   let rows = must(await sb.from('produits').select('*').order('categorie').order('nom'));
   await chargerSecteurs(); if (estBtsa2()) rows = rows.filter(peutProduit);
   const mv = must(await sb.from('mouvements_stock').select('created_at,delta,motif,produits(nom,variete),profiles(prenom,nom)').order('created_at', { ascending: false }).limit(500));
-  const adj = async (p, sign) => { const q = parseInt(prompt(`${sign > 0 ? 'Ajouter' : 'Retirer'} combien de ${libP(p)} ?`) || '0'); if (!q) return;
-    const m = prompt('Motif (production, perte, vente directe…)', sign > 0 ? 'production' : 'perte'); if (m === null) return; const { error } = await sb.rpc('ajuster_stock', { p_produit: p.id, p_delta: sign * q, p_motif: m }); if (error) alert(error.message); else show(); };
+  const adj = (p, sign) => {
+    const q = h('input', { type: 'number', min: 1, value: 1, inputmode: 'numeric' }), m = h('input', { value: sign > 0 ? 'production' : 'perte' }), msg = h('p', { class: 'err' });
+    dialogue(`${sign > 0 ? 'Ajouter' : 'Retirer'} du stock — ${libP(p)}`, h('div', {}, h('label', {}, 'Quantité', q), h('label', {}, 'Motif (production, perte, vente directe…)', m), msg),
+      (close) => h('button', { class: 'pri', onclick: async (e) => { const n = parseInt(q.value) || 0; if (n < 1) { msg.textContent = 'Quantité invalide.'; return; }
+        e.target.disabled = true; const { error } = await sb.rpc('ajuster_stock', { p_produit: p.id, p_delta: sign * n, p_motif: m.value.trim() || (sign > 0 ? 'production' : 'perte') });
+        if (error) { msg.textContent = error.message; e.target.disabled = false; return; } close(); show(); } }, sign > 0 ? 'Ajouter' : 'Retirer'));
+  };
   const cols = [
     { key: 'nom', label: 'Espèce' }, { key: 'variete', label: 'Variété', get: (p) => p.variete || '' }, { key: 'categorie', label: 'Catégorie', type: 'select' },
     { key: 'stock', label: 'Stock dispo', type: 'num', render: (p) => h('span', { class: p.stock <= 5 ? 'low' : '' }, p.stock) },
@@ -467,7 +472,7 @@ async function creneauxView(box) {
   const canaux = must(await sb.from('canaux').select('*').order('nom'));
   const rows = must(await sb.from('creneaux').select('id,date,heure_debut,heure_fin,libelle,capacite,actif,prive,canaux(nom)').order('date', { ascending: false }).limit(100));
   const f = h('form', { class: 'panel', onsubmit: async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f));
-    const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, libelle: d.libelle?.trim() || null, prive: !!d.prive }); if (error) alert(error.message); else show(); } },
+    const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, libelle: d.libelle?.trim() || null, prive: !!d.prive }); if (error) notif(error.message, 'err'); else show(); } },
     h('h2', {}, 'Nouveau retrait'),
     h('p', { class: 'mut' }, 'Un retrait = une date (et éventuellement un créneau horaire) où les clients peuvent venir chercher et payer leur commande, pour un canal donné (onglet Canaux). C\u2019est ce que les clients choisissent au moment de commander sur la boutique.'),
     h('p', { class: 'mut' }, 'Une vente privée n\u2019apparaît pas dans la liste publique des retraits proposés sur la boutique : seules les personnes qui ont reçu le lien direct (bouton « Copier le lien ») peuvent le voir et commander, par exemple pour un CSE ou un événement réservé.'),
@@ -478,7 +483,7 @@ async function creneauxView(box) {
       h('label', { style: 'flex-direction:row;align-items:center;gap:8px' }, h('input', { name: 'prive', type: 'checkbox', checked: true }), 'Vente privée')), h('button', { class: 'pri' }, 'Ajouter'));
   const hres = (r) => r.heure_debut ? r.heure_debut.slice(0, 5) + (r.heure_fin ? '–' + r.heure_fin.slice(0, 5) : '') : '';
   const chk = (r) => h('input', { type: 'checkbox', checked: r.actif, 'aria-label': 'Visible sur la boutique', onchange: async (e) => { await sb.from('creneaux').update({ actif: e.target.checked }).eq('id', r.id); } });
-  const btns = (r) => [r.prive && h('button', { onclick: () => lienPrive(r.id) }, 'Copier le lien'), estProf() && h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer ce retrait ?')) return; const { error } = await sb.rpc('supprimer_retrait', { p_id: r.id }); if (error) alert(error.message); else show(); } }, 'Suppr.')];
+  const btns = (r) => [r.prive && h('button', { onclick: () => lienPrive(r.id) }, 'Copier le lien'), estProf() && h('button', { class: 'bad', onclick: async () => { if (!(await confirmer('Supprimer ce retrait ?'))) return; const { error } = await sb.rpc('supprimer_retrait', { p_id: r.id }); if (error) notif(error.message, 'err'); else show(); } }, 'Suppr.')];
   const carte = (r) => h('article', { class: 'cc rc' },
     h('div', { class: 'cc-top' }, h('b', { class: 'cc-nom' }, (jr => jr.charAt(0).toUpperCase() + jr.slice(1))(new Date(r.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))), r.prive && h('span', { class: 'badge val' }, '🔒 Privée')),
     h('div', { class: 'cc-ret' }, `📍 ${r.canaux.nom}`, r.libelle ? ` – ${r.libelle}` : '', hres(r) ? h('br') : '', hres(r) ? `🕒 ${hres(r)}` : ''),
@@ -520,7 +525,7 @@ async function clients(box) {
   for (const c of rows) { c.campagnes = camp[c.id]?.campagnes || ''; c.nb = camp[c.id]?.nb_commandes || 0; }
   const annees = [...new Set(rows.flatMap((c) => c.campagnes.split(', ').filter(Boolean)))].sort();
   const effacer = async (c) => {
-    if (!confirm(`Effacer la fiche de ${c.prenom} ${c.nom} ?\n\n${c.nb ? 'Ses commandes sont conservées sans donnée personnelle (fiche anonymisée).' : 'La fiche est supprimée.'}`)) return;
+    if (!(await confirmer(`Effacer la fiche de ${c.prenom} ${c.nom} ?\n\n${c.nb ? 'Ses commandes sont conservées sans donnée personnelle (fiche anonymisée).' : 'La fiche est supprimée.'}`))) return;
     const { data, error } = await sb.rpc('effacer_client', { p_id: c.id });
     if (error) { notif(error.message); return; }
     noter(data === 'supprime' ? 'Fiche client supprimée' : 'Fiche client anonymisée', `${c.prenom} ${c.nom}`); notif(data === 'supprime' ? 'Fiche supprimée' : 'Fiche anonymisée'); show();
@@ -535,7 +540,7 @@ async function clients(box) {
     h('p', { class: 'mut' }, 'Efface les commandes de la campagne choisie ET les clients qui n’ont plus aucune commande. Un client qui a aussi commandé pendant une autre campagne est conservé, avec ses autres commandes. Les stocks et l’historique des mouvements ne changent pas.'),
     h('div', { class: 'bar' }, sel, h('button', { class: 'bad', onclick: async () => {
       const lib = sel.value ? 'la campagne ' + sel.value : 'TOUTES les campagnes';
-      if (prompt(`Les commandes de ${lib} seront supprimées définitivement, ainsi que les clients qui n’auront plus de commande.\n\nTapez EFFACER pour confirmer.`) !== 'EFFACER') return;
+      if (!(await demanderTexte(`Les commandes de ${lib} seront supprimées définitivement, ainsi que les clients qui n’auront plus de commande.`, { titre: 'Confirmer la suppression', mot: 'EFFACER' }))) return;
       const { data, error } = await sb.rpc('effacer_clients_campagne', { p_campagne: sel.value ? +sel.value : null });
       if (error) { notif(error.message); return; }
       noter('Commandes et clients supprimés', lib, `${data.commandes} commande(s), ${data.clients} client(s)`); notif(`${data.commandes} commande(s) et ${data.clients} client(s) supprimés`); show();
@@ -626,8 +631,8 @@ function supprimerCanal(c) {
       if (error) { notif(error.code === '23503' ? 'Impossible : ce canal est déjà utilisé par des retraits ou des ventes. Renommez-le plutôt.' : error.message); e.target.disabled = false; return; }
       notif('Canal supprimé'); close(); show(); } }, 'Supprimer'));
 }
-function mdpMasse(ids, rows, emails, deselectionner) {
-  if (!confirm(`Générer un nouveau mot de passe aléatoire pour ${ids.length} compte(s) ?\n\nLes mots de passe actuels cesseront de fonctionner immédiatement.`)) return;
+async function mdpMasse(ids, rows, emails, deselectionner) {
+  if (!(await confirmer(`Générer un nouveau mot de passe aléatoire pour ${ids.length} compte(s) ?\n\nLes mots de passe actuels cesseront de fonctionner immédiatement.`))) return;
   deselectionner();
   const body = h('div', {}, h('p', {}, 'Génération…'));
   dialogue(`Nouveau mot de passe — ${ids.length} compte(s)`, body, () => '');
@@ -654,8 +659,8 @@ function roleMasse(ids) {
       noter('Rôle changé en masse', ROLE[sel.value], `${ids.length} compte(s)`); close(); show(); } }, 'Valider'));
 }
 async function supprCompte(r) {
-  if (!confirm(`Supprimer le compte de ${r.prenom} ${r.nom} ?\n\nLa personne ne pourra plus se connecter. Si elle a déjà fait des commandes, des ventes ou des mouvements de stock, son nom reste affiché sur ceux-ci.`)) return;
-  try { const d = await gerer({ action: 'delete', user_id: r.id }); alert(d.conserve ? 'Compte supprimé : la personne ne peut plus se connecter. Son nom reste sur ses ventes, préparations et mouvements de stock.' : 'Compte supprimé.'); show(); } catch (x) { alert(x.message); }
+  if (!(await confirmer(`Supprimer le compte de ${r.prenom} ${r.nom} ?\n\nLa personne ne pourra plus se connecter. Si elle a déjà fait des commandes, des ventes ou des mouvements de stock, son nom reste affiché sur ceux-ci.`))) return;
+  try { const d = await gerer({ action: 'delete', user_id: r.id }); notif(d.conserve ? 'Compte supprimé : la personne ne peut plus se connecter. Son nom reste sur ses ventes, préparations et mouvements de stock.' : 'Compte supprimé.'); show(); } catch (x) { notif(x.message, 'err'); }
 }
 async function comptes(box, keep) {
   const rows = must(await sb.from('profiles').select('*').eq('supprime', false).order('role').order('nom'));
@@ -698,16 +703,16 @@ async function comptes(box, keep) {
       h('button', { onclick: () => roleMasse([...selection]) }, 'Changer le rôle'),
       h('button', { onclick: () => mdpMasse([...selection], rows, emails, deselectionner) }, 'Mot de passe aléatoire'),
       h('button', { onclick: async (e) => { e.target.disabled = true; const { error } = await sb.from('profiles').update({ actif: true }).in('id', [...selection]);
-        if (error) { e.target.disabled = false; return alert(error.message); } noter('Comptes activés', '', `${selection.size} compte(s)`); show(); } }, 'Activer'),
+        if (error) { e.target.disabled = false; return notif(error.message, 'err'); } noter('Comptes activés', '', `${selection.size} compte(s)`); show(); } }, 'Activer'),
       h('button', { onclick: async (e) => { e.target.disabled = true; const { error } = await sb.from('profiles').update({ actif: false }).in('id', [...selection]);
-        if (error) { e.target.disabled = false; return alert(error.message); } noter('Comptes désactivés', '', `${selection.size} compte(s)`); show(); } }, 'Désactiver'),
+        if (error) { e.target.disabled = false; return notif(error.message, 'err'); } noter('Comptes désactivés', '', `${selection.size} compte(s)`); show(); } }, 'Désactiver'),
       h('button', { class: 'bad', onclick: async (e) => {
         const ids = [...selection];
-        if (!confirm(`Supprimer ${ids.length} compte(s) ?\n\nLes personnes ne pourront plus se connecter. Celles qui ont déjà des commandes, ventes ou mouvements de stock seront anonymisées plutôt que supprimées.`)) return;
+        if (!(await confirmer(`Supprimer ${ids.length} compte(s) ?\n\nLes personnes ne pourront plus se connecter. Celles qui ont déjà des commandes, ventes ou mouvements de stock seront anonymisées plutôt que supprimées.`))) return;
         e.target.disabled = true; let fait = 0; const erreurs = [];
         for (const [k, id] of ids.entries()) { e.target.textContent = `Suppression… (${k + 1}/${ids.length})`;
           try { await gerer({ action: 'delete', user_id: id }); fait++; } catch (x) { erreurs.push(x.message); } }
-        alert(`${fait} compte(s) supprimé(s) ou archivé(s)` + (erreurs.length ? `, ${erreurs.length} erreur(s) : ${erreurs.join(' / ')}` : '.')); show(); } }, 'Supprimer'),
+        await alerter(`${fait} compte(s) supprimé(s) ou archivé(s)` + (erreurs.length ? `, ${erreurs.length} erreur(s) : ${erreurs.join(' / ')}` : '.')); show(); } }, 'Supprimer'),
       h('button', { onclick: deselectionner }, 'Annuler'));
   };
   barre.style.display = 'none';
@@ -726,7 +731,7 @@ async function comptes(box, keep) {
     { key: '_sel', label: toutCB, sort: false, filter: false, center: true, render: (r) => r.id === me.id ? '' : h('input', { type: 'checkbox', class: 'sel-row', checked: selection.has(r.id), onchange: (e) => { e.target.checked ? selection.add(r.id) : selection.delete(r.id); majBarre(); } }) },
     { key: 'nom', label: 'Nom', get: (r) => `${r.prenom || ''} ${r.nom || ''}`.trim() }, { key: 'email', label: 'E-mail', get: (r) => emails[r.id] || '' },
     { key: 'role', label: 'Rôle', type: 'select', get: (r) => ROLE[r.role] || r.role },
-    { key: 'actif', label: 'Actif', type: 'select', get: (r) => (r.actif ? 'oui' : 'non'), render: (r) => h('input', { type: 'checkbox', checked: r.actif, disabled: r.id === me.id, onchange: async (e) => { const { error } = await sb.from('profiles').update({ actif: e.target.checked }).eq('id', r.id); if (error) alert(error.message); else r.actif = e.target.checked; } }) },
+    { key: 'actif', label: 'Actif', type: 'select', get: (r) => (r.actif ? 'oui' : 'non'), render: (r) => h('input', { type: 'checkbox', checked: r.actif, disabled: r.id === me.id, onchange: async (e) => { const { error } = await sb.from('profiles').update({ actif: e.target.checked }).eq('id', r.id); if (error) notif(error.message, 'err'); else r.actif = e.target.checked; } }) },
     { key: 'act', label: '', sort: false, filter: false, render: (r) => (!STUD.includes(r.role) && !estAdmin() && r.id !== me.id ? h('span', { class: 'mut' }, 'réservé à l\'admin') : h('span', { style: 'display:flex;gap:6px' }, h('button', { style: 'white-space:nowrap;flex-shrink:0', onclick: () => editCompte(r, emails[r.id]) }, 'Modifier'), h('button', { style: 'white-space:nowrap;flex-shrink:0', onclick: () => mdpCompte(r) }, 'Mot de passe'), r.id !== me.id && h('button', { class: 'bad', style: 'white-space:nowrap;flex-shrink:0', onclick: () => supprCompte(r) }, 'Supprimer'))) }];
   table = dataTable('comptes', cols, rows, {}, { sort: 'nom' });
   box.replaceChildren(h('details', { class: 'panel' }, h('summary', {}, h('b', {}, '+ Créer des comptes en lot')), h('div', { class: 'bar', style: 'margin-top:14px' }, role), ta, h('div', { class: 'bar' }, h('button', { class: 'pri', onclick: go }, 'Créer les comptes')), res),
@@ -752,11 +757,11 @@ async function sauvegarde() {
 }
 async function syncAvant() {
   const { data, error } = await sb.functions.invoke('sync-sheet', { body: {} });
-  if (error || data?.error) return confirm('La mise à jour du Google Sheet a échoué (' + (data?.error || error.message) + ').\n\nContinuer quand même ? Les chiffres de la campagne ne seront plus récupérables.');
+  if (error || data?.error) return confirmer('La mise à jour du Google Sheet a échoué (' + (data?.error || error.message) + ').\n\nContinuer quand même ? Les chiffres de la campagne ne seront plus récupérables.');
   return true;
 }
 async function campagne(box) {
-  const demander = (mot) => prompt(`Action irréversible. Tapez ${mot} pour confirmer`) === mot;
+  const demander = (mot) => demanderTexte(`Action irréversible.`, { titre: 'Confirmer l\u2019action', mot });
   const sortie = h('p', { class: 'ok' }), erreur = (x) => { sortie.className = 'err'; sortie.textContent = x.message; notif(x.message); sortie.scrollIntoView({ block: 'center' }); };
   const ok = (t) => { sortie.className = 'ok'; sortie.textContent = t; };
   const btn = (label, fn, cls = 'bad') => h('button', { class: cls, onclick: async (e) => { e.target.disabled = true; try { await fn(); } catch (x) { erreur(x); } e.target.disabled = false; } }, label);
@@ -770,15 +775,15 @@ async function campagne(box) {
     h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Élèves'),
       h('p', { class: 'mut' }, 'Désactiver : plus de connexion possible, historique conservé. Supprimer : comptes effacés ; ceux qui ont un historique sont anonymisés (« Ancien élève ») et bloqués.'),
       h('div', { class: 'bar' },
-        btn('Désactiver tous les élèves', async () => { if (!confirm('Désactiver TOUS les comptes élèves ?')) return; const { data, error } = await sb.rpc('archiver_eleves'); if (error) throw error; noter('Tous les élèves désactivés', '', data + ' compte(s)'); ok(data + ' compte(s) désactivé(s).'); }),
-        btn('Supprimer tous les comptes élèves', async () => { if (!demander('SUPPRIMER')) return; const d = await gerer({ action: 'purge_eleves' }); ok(`${d.supprimes} compte(s) supprimé(s), ${d.archives} anonymisé(s).`); }))),
+        btn('Désactiver tous les élèves', async () => { if (!(await confirmer('Désactiver TOUS les comptes élèves ?'))) return; const { data, error } = await sb.rpc('archiver_eleves'); if (error) throw error; noter('Tous les élèves désactivés', '', data + ' compte(s)'); ok(data + ' compte(s) désactivé(s).'); }),
+        btn('Supprimer tous les comptes élèves', async () => { if (!(await demander('SUPPRIMER'))) return; const d = await gerer({ action: 'purge_eleves' }); ok(`${d.supprimes} compte(s) supprimé(s), ${d.archives} anonymisé(s).`); }))),
     h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Commandes et ventes'),
       h('p', { class: 'mut' }, 'Supprime toutes les commandes en ligne et toutes les ventes de caisse (le catalogue, le stock et les fiches clients restent). Refusé s\'il reste des commandes non retirées ou des virements à recevoir.'),
-      btn('Supprimer toutes les commandes et ventes', async () => { if (!demander('SUPPRIMER')) return; if (!(await syncAvant())) return; const { data, error } = await sb.rpc('purger_commandes'); if (error) throw error; noter('Commandes et ventes supprimées', '', `${data.commandes} commande(s), ${data.ventes_caisse} vente(s) de caisse`); ok(`${data.commandes} commande(s) et ${data.ventes_caisse} vente(s) de caisse supprimées.`); })),
+      btn('Supprimer toutes les commandes et ventes', async () => { if (!(await demander('SUPPRIMER'))) return; if (!(await syncAvant())) return; const { data, error } = await sb.rpc('purger_commandes'); if (error) throw error; noter('Commandes et ventes supprimées', '', `${data.commandes} commande(s), ${data.ventes_caisse} vente(s) de caisse`); ok(`${data.commandes} commande(s) et ${data.ventes_caisse} vente(s) de caisse supprimées.`); })),
     h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Tout supprimer et repartir à zéro'),
       h('p', { class: 'mut' }, 'Supprime les commandes, les ventes, tout le catalogue et le stock, les retraits et les comptes élèves. Sont conservés : les comptes professeurs, les canaux de vente et les fiches clients. Une sauvegarde CSV est téléchargée avant, et le Google Sheet est mis à jour.'),
       btn('Tout supprimer — nouvelle campagne', async () => {
-        if (!demander('NOUVELLE CAMPAGNE')) return;
+        if (!(await demander('NOUVELLE CAMPAGNE'))) return;
         if (!(await syncAvant())) return;
         await sauvegarde();
         const { data, error } = await sb.rpc('nouvelle_campagne'); if (error) throw error;
@@ -837,7 +842,8 @@ async function structureView(box) {
 
 function lienPrive(id) {
   const url = new URL('index.html?vente=' + id, location.href).href;
-  (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => alert('Lien copié :\n' + url), () => prompt('Copiez ce lien :', url));
+  (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => notif('Lien copié'),
+    () => alerter(h('p', {}, 'Copiez ce lien : ', h('span', { style: 'font-family:monospace;user-select:all' }, url)), { titre: 'Lien de la vente privée' }));
 }
 
 // ---------- JOURNAL (professeurs) ----------
@@ -886,7 +892,7 @@ async function attribBloc(cats) {
     h('label', {}, 'Catégorie', h('select', { name: 'scat' }, cats.map((c) => h('option', { value: c.nom }, c.nom)))), h('label', {}, 'Nouveau secteur', h('input', { name: 'snom', required: true, maxlength: 40, placeholder: 'ex. Fleurs 1' })), h('button', { class: 'pri' }, 'Ajouter le secteur'));
   const slist = SECT.map((s) => h('span', { class: 'chip' }, `${s.categorie} › ${s.nom}`,
     h('button', { 'aria-label': 'Renommer', onclick: () => renommerSecteur(s) }, '✏️'),
-    h('button', { class: 'bad', 'aria-label': 'Supprimer', onclick: async () => { if (!confirm(`Supprimer le secteur « ${s.nom} » ? Ses produits restent dans la catégorie, sans secteur.`)) return; const { error } = await sb.from('secteurs').delete().eq('id', s.id); if (error) return notif(error.message); noter('Secteur supprimé', s.nom, s.categorie); show(); } }, '✕')));
+    h('button', { class: 'bad', 'aria-label': 'Supprimer', onclick: async () => { if (!(await confirmer(`Supprimer le secteur « ${s.nom} » ? Ses produits restent dans la catégorie, sans secteur.`))) return; const { error } = await sb.from('secteurs').delete().eq('id', s.id); if (error) return notif(error.message, 'err'); noter('Secteur supprimé', s.nom, s.categorie); show(); } }, '✕')));
   return h('details', { class: 'panel' }, h('summary', {}, h('b', {}, 'Secteurs et attribution aux BTSA 2')),
     h('p', { class: 'mut' }, 'Un secteur est une sous-catégorie interne (ex. Fleurs 1, Fleurs 2…) : les clients ne voient que la catégorie. Un BTSA 2 ne voit, ne crée et ne modifie que les produits de ses secteurs (ou de ses catégories entières) et ne voit que leurs ventes.'),
     sform, smsg, slist.length ? h('div', { class: 'sect-list' }, slist) : h('p', { class: 'mut' }, 'Aucun secteur pour le moment.'),
@@ -943,8 +949,8 @@ async function questionnaireView(box) {
       h('div', { class: 'bar', style: 'gap:14px;align-items:center' },
         h('button', { onclick: () => modifierQuestion(q) }, 'Modifier'),
         h('span', { class: 'bar', style: 'gap:4px' }, h('button', { onclick: () => bouger(i, -1), disabled: i === 0, 'aria-label': 'Monter' }, '↑'), h('button', { onclick: () => bouger(i, 1), disabled: i === qs.length - 1, 'aria-label': 'Descendre' }, '↓')),
-        h('button', { class: 'bad', onclick: async () => { if (!confirm(`Supprimer la question « ${q.libelle} » ? Les réponses déjà données restent enregistrées.`)) return;
-          const { error } = await sb.from('questions').delete().eq('id', q.id); if (error) return notif(error.message); noter('Questionnaire : question supprimée', q.libelle); show(); } }, 'Supprimer'))));
+        h('button', { class: 'bad', onclick: async () => { if (!(await confirmer(`Supprimer la question « ${q.libelle} » ? Les réponses déjà données restent enregistrées.`))) return;
+          const { error } = await sb.from('questions').delete().eq('id', q.id); if (error) return notif(error.message, 'err'); noter('Questionnaire : question supprimée', q.libelle); show(); } }, 'Supprimer'))));
   };
   const nl = h('input', { name: 'libelle', required: true, maxlength: 120, placeholder: 'ex. Comment avez-vous connu la vente ?' }), nt = h('select', {}, TYPES.map(([v, l]) => h('option', { value: v }, l))), no = h('textarea', { rows: 3, placeholder: 'Une réponse par ligne' });
   const lnew = h('label', { style: 'display:none' }, 'Réponses possibles (une par ligne)', no); nt.onchange = () => { lnew.style.display = nt.value !== 'choix' ? 'none' : 'flex'; no.required = nt.value === 'choix'; };
