@@ -34,10 +34,13 @@ Deno.serve(async (req) => {
       const { data: staff } = await caller.rpc("is_staff");
       if (staff !== true) return json({ error: "Accès refusé" }, 403);
     }
+    const sheetId = Deno.env.get("SHEET_ID")!;
+    // juste le lien du Google Sheet (affiché en permanence sur la page), sans déclencher toute la synchronisation
+    const body = await req.json().catch(() => ({}));
+    if (body.action === "url") return json({ url: `https://docs.google.com/spreadsheets/d/${sheetId}/edit` });
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const { data: reg } = await admin.from("reglages").select("valeur").eq("cle", "token_bilan").single();
     if (!reg) return json({ error: "token_bilan manquant (migration 4)" }, 500);
-    const sheetId = Deno.env.get("SHEET_ID")!;
     // campagne en cours = année de la vente : de septembre N-1 à août N (changement d'année automatique)
     const nowP = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Paris" }));
     const campagne = nowP.getFullYear() + (nowP.getMonth() >= 8 ? 1 : 0);
