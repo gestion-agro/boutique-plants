@@ -4,6 +4,8 @@ const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
 const pwd = () => { const c = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"; const a = crypto.getRandomValues(new Uint32Array(12)); return Array.from(a, (x) => c[x % c.length]).join(""); };
 
+const ROOT_ID = "5514f9d9-473f-456a-8f20-3aab976981d1"; // compte de Clément : jamais supprimable, ni mot de passe/rôle/e-mail modifiables par personne, même par lui-même
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -52,6 +54,8 @@ Deno.serve(async (req) => {
     const tr = cible?.role ?? "btsa1";
     if (!isAdmin && (!ELEVES.includes(tr) || (body.role && !ELEVES.includes(body.role)))) return json({ error: "Réservé à l'administrateur" }, 403);
 
+    if (id === ROOT_ID && ["reset_password", "delete"].includes(body.action)) return json({ error: "Ce compte est protégé et ne peut pas être modifié ici." }, 403);
+
     if (body.action === "reset_password") {
       const password = String(body.password ?? "").trim() || pwd();
       if (password.length < 8) return json({ error: "Mot de passe trop court (8 caractères minimum)" }, 400);
@@ -65,6 +69,7 @@ Deno.serve(async (req) => {
       if (typeof body.nom === "string") patch.nom = body.nom.trim();
       if (body.role === "admin" || body.role === "prof" || ELEVES.includes(body.role)) {
         if (id === u.user.id && body.role !== me.role) return json({ error: "Vous ne pouvez pas changer votre propre rôle" }, 400);
+        if (id === ROOT_ID && body.role !== cible?.role) return json({ error: "Le rôle de ce compte est protégé et ne peut pas être modifié." }, 400);
         patch.role = body.role;
       }
       if (Object.keys(patch).length) {
@@ -74,6 +79,7 @@ Deno.serve(async (req) => {
       if (typeof body.email === "string" && body.email.trim()) {
         const email = body.email.trim().toLowerCase();
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: "E-mail invalide" }, 400);
+        if (id === ROOT_ID) return json({ error: "L'e-mail de ce compte est protégé et ne peut pas être modifié." }, 400);
         const { error } = await admin.auth.admin.updateUserById(id, { email, email_confirm: true });
         if (error) return json({ error: error.message }, 400);
       }

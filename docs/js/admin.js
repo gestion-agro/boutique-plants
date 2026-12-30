@@ -234,7 +234,7 @@ async function ventesCaisse(box) {
   const sync = h('button', { onclick: async () => { sync.disabled = true; sync.textContent = 'Mise à jour…'; const { data, error } = await sb.functions.invoke('sync-sheet', { body: {} });
     sync.disabled = false; sync.textContent = 'Mettre à jour le Google Sheet';
     alert(error ? 'Échec : ' + (error.context ? await error.context.text().catch(() => error.message) : error.message) : 'Google Sheet mis à jour : ' + JSON.stringify(data.annees)); } }, 'Mettre à jour le Google Sheet');
-  box.replaceChildren(h('div', { class: 'bar' }, h('label', {}, 'Du', du), h('label', {}, 'Au', au), sync), out); await charge();
+  box.replaceChildren(h('div', { class: 'bar', style: 'align-items:flex-end' }, h('label', {}, 'Du', du), h('label', {}, 'Au', au), sync), out); await charge();
 }
 
 // ---------- STOCK ----------
