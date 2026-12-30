@@ -790,8 +790,25 @@ async function campagne(box) {
 start();
 
 // ---------- STRUCTURE (qui vend : lycée, association ou entreprise) ----------
+// panneau « mode maintenance » : coupe la boutique publique (en-tête, Structure) — réservé à l'administrateur
+function panneauMaintenance(M) {
+  const actif = h('input', { type: 'checkbox', checked: !!M.actif }), texte = h('textarea', { rows: 2, maxlength: 400 }, M.message || '');
+  const msg = h('p');
+  const save = h('button', { class: 'pri', onclick: async () => {
+    save.disabled = true; msg.className = ''; msg.textContent = '';
+    const { error } = await sb.rpc('modifier_maintenance', { p_actif: actif.checked, p_message: texte.value });
+    save.disabled = false;
+    if (error) { msg.className = 'err'; msg.textContent = error.message; return; }
+    msg.className = 'ok'; msg.textContent = actif.checked ? 'Site coupé : les visiteurs voient le message ci-dessus à la place de la boutique.' : 'Boutique rouverte aux visiteurs.';
+  } }, 'Enregistrer');
+  return h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Mode maintenance'),
+    h('p', { class: 'mut' }, 'À utiliser en cas de panne, de trop forte affluence ou pendant une mise à jour : la boutique affiche ce message à la place des plants, et aucune commande ne peut être enregistrée (même en contournant la page). Si le site lui-même est inaccessible, on peut aussi l\'activer/désactiver directement dans l\'éditeur SQL de Supabase : « update reglages set valeur = \'on\' where cle = \'maintenance\'; » (ou \'off\' pour rouvrir).'),
+    h('label', { style: 'flex-direction:row;gap:8px;align-items:center;display:flex' }, actif, 'Couper la boutique aux visiteurs'),
+    h('label', {}, 'Message affiché aux visiteurs', texte),
+    h('div', { class: 'bar', style: 'margin-top:10px' }, save), msg);
+}
 async function structureView(box) {
-  const S = must(await sb.rpc('lire_structure')) || {};
+  const [S, M] = await Promise.all([sb.rpc('lire_structure').then((r) => must(r) || {}), sb.rpc('lire_maintenance').then((r) => must(r) || {})]);
   const CH = [['nom', 'Nom de la structure', 'lae'], ['forme', 'Forme juridique (SAS, SARL, SCOP…)', 'e'], ['adresse', 'Adresse', 'lae'], ['email', 'E-mail de contact', 'lae'], ['telephone', 'Téléphone', 'lae'],
     ['representant', 'Directeur·rice de la publication (chef d’établissement, président·e ou gérant·e)', 'lae'], ['siret', 'SIRET', 'ae'], ['rna', 'N° RNA (association)', 'a'], ['tva', 'N° de TVA ou « non assujettie »', 'e'],
     ['capital', 'Capital social', 'e'], ['rcs', 'Ville du RCS', 'e'], ['mediateur', 'Médiateur de la consommation (nom et coordonnées)', 'lae'], ['assurance', 'Assurance responsabilité civile', 'lae'],
@@ -813,7 +830,7 @@ async function structureView(box) {
     if (error) { msg.className = 'err'; msg.textContent = error.message; return; }
     msg.className = 'ok'; msg.textContent = 'Enregistré. Les mentions légales, la case de consentement et les e-mails utilisent ces informations.';
   } }, 'Enregistrer');
-  box.replaceChildren(h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Structure qui vend les plants'),
+  box.replaceChildren(panneauMaintenance(M), h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Structure qui vend les plants'),
     h('p', { class: 'mut' }, 'Aujourd’hui l’argent entre par le lycée. Les mentions légales sont un texte type : faites-les relire par la direction ou un juriste avant l’ouverture au public. Quand une association ou une entreprise sera créée, changez le type et remplissez ses informations : tout le site s’adapte (mentions légales, consentement client, signature des e-mails).'),
     h('label', {}, 'Qui vend ?', type), grid, h('div', { class: 'bar', style: 'margin-top:12px;align-items:center' }, save, h('a', { href: 'mentions.html', target: '_blank' }, 'Voir les mentions légales')), msg));
 }

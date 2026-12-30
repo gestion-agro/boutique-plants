@@ -1,3 +1,13 @@
+// Mode maintenance : si activé (onglet Structure, ou directement en base), on recouvre toute la page d'un message
+// et on arrête là (pas de chargement des produits/créneaux). Le serveur refuse de toute façon toute commande
+// pendant la maintenance (migration 38), ceci n'est que l'affichage côté visiteur.
+sb.rpc('lire_maintenance').then(({ data }) => {
+  if (!data || !data.actif) return;
+  document.getElementById('maint-msg').textContent = data.message || 'Le site est en maintenance pour quelques instants. Merci de revenir un peu plus tard.';
+  document.getElementById('maintenance').hidden = false;
+  document.querySelectorAll('main, #mot, #cartbtn, footer').forEach((e) => e.style.visibility = 'hidden');
+}).catch(() => {});
+
 let QUESTIONS = [];
 document.getElementById('titre').textContent = C.NOM_BOUTIQUE;
 let produits = [], creneaux = [], creneauxErr = '';
