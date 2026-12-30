@@ -9,9 +9,16 @@ function h(tag, attrs = {}, ...kids) {
     else if (v !== false && v != null) e.setAttribute(k, v);
   }
   const flat = kids.flat();
-  // un <label> dont le 1er enfant est un texte : on l'enveloppe dans un span pour pouvoir lui réserver
-  // une hauteur fixe en CSS (sinon, dans une grille, des libellés de 1 ou 2 lignes désalignent les champs)
-  if (tag === 'label' && typeof flat[0] === 'string') { const s = document.createElement('span'); s.className = 'lbltxt'; s.textContent = flat[0]; e.append(s); flat[0] = null; }
+  // un <label> dont le 1er enfant est un texte : on sépare toujours la légende (span) du reste (div), même
+  // si « le reste » a plusieurs éléments (ex. un <select> + un texte d'aide) — exactement 2 blocs empilés,
+  // pour pouvoir aligner la légende sur celle des champs voisins dans une grille, quel que soit leur contenu
+  if (tag === 'label' && typeof flat[0] === 'string') {
+    const cap = document.createElement('span'); cap.className = 'lbltxt'; cap.textContent = flat[0];
+    const ctl = document.createElement('div'); ctl.className = 'lblctl';
+    for (const c of flat.slice(1)) if (c != null && c !== false) ctl.append(c.nodeType ? c : document.createTextNode(String(c)));
+    e.append(cap, ctl);
+    return e;
+  }
   for (const c of flat) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
   return e;
 }

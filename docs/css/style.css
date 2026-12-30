@@ -45,6 +45,12 @@ label{display:flex;flex-direction:column;gap:3px;font-size:.9rem;font-weight:600
    ligne (1, 2 ou 3 lignes), jamais plus — contrairement à une hauteur fixe qui laisse un vide sur les légendes courtes */
 .cols>label,.cols3>label{display:grid;grid-template-rows:subgrid;grid-row:span 2;row-gap:3px;min-width:0}
 .cols>label>*,.cols3>label>*{min-width:0}
+/* le bloc "reste du champ" (sous le texte) peut contenir plusieurs éléments (ex. un <select> et un texte
+   d'aide) : on les ré-empile normalement, comme avant la séparation texte/reste */
+.lblctl{display:flex;flex-direction:column;gap:3px;min-width:0}
+.lblctl>*{min-width:0}
+/* dans un mini-formulaire en ligne (.bar), le bouton ne doit pas s'étirer à la hauteur des champs voisins */
+.bar>button{align-self:end}
 /* exception : un libellé en ligne (case à cocher + texte, ex. « Vente privée ») n'a pas de légende séparée ;
    on le cale directement sur la ligne des champs et on le centre dessus, à la même hauteur que les saisies */
 .cols>label[style*="flex-direction:row"],.cols3>label[style*="flex-direction:row"]{display:flex;grid-row:span 2;align-self:end}
