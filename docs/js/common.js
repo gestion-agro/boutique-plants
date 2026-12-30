@@ -217,4 +217,4 @@ async function chargerCategories() {
 }
 
 // Journal d'activité : note une action sensible (comptes, fin de campagne, sauvegarde…) ; ne bloque jamais l'action si le journal est indisponible.
-async function noter(action, objet = '', detail = '') { try { await sb.rpc('noter_journal', { p_action: action, p_objet: objet, p_detail: detail }); } catch {} }
+async function noter(action, objet = '', detail = '', adminSeul = false) { try { await sb.rpc('noter_journal', { p_action: action, p_objet: objet, p_detail: detail, p_admin_only: adminSeul }); } catch {} }

@@ -546,7 +546,7 @@ async function clients(box) {
       if (!(await demanderTexte(`Les commandes de ${lib} seront supprimées définitivement, ainsi que les clients qui n’auront plus de commande.`, { titre: 'Confirmer la suppression', mot: 'EFFACER' }))) return;
       const { data, error } = await sb.rpc('effacer_clients_campagne', { p_campagne: sel.value ? +sel.value : null });
       if (error) { notif(error.message); return; }
-      noter('Commandes et clients supprimés', lib, `${data.commandes} commande(s), ${data.clients} client(s)`); notif(`${data.commandes} commande(s) et ${data.clients} client(s) supprimés`); show();
+      noter('Commandes et clients supprimés', lib, `${data.commandes} commande(s), ${data.clients} client(s)`, true); notif(`${data.commandes} commande(s) et ${data.clients} client(s) supprimés`); show();
     } }, 'Effacer clients et commandes')));
   box.replaceChildren(h('div', { class: 'bar' }, h('button', { onclick: () => download('clients.csv', toCSV(rows.map(({ id, consentement, ...r }) => r))) }, 'Exporter CSV')), bulk || '', dataTable('clients', cols, rows));
 }
@@ -576,7 +576,7 @@ async function gerer(body) {
   if (error) { let m = error.message; try { const j = await error.context.json(); if (j.error) m = j.error; } catch {} throw new Error(m); }
   if (data?.error) throw new Error(data.error);
   const J = { update: ['Compte modifié', qui, `${body.prenom || ''} ${body.nom || ''}, rôle ${body.role || ''}`], reset_password: ['Mot de passe réinitialisé', qui], delete: ['Compte supprimé ou archivé', qui], purge_eleves: ['Comptes élèves supprimés', '', `${data?.supprimes ?? '?'} supprimé(s), ${data?.archives ?? '?'} anonymisé(s)`] }[body.action];
-  if (J) noter(J[0], J[1] || '', J[2] || '');
+  if (J) noter(J[0], J[1] || '', J[2] || '', true);   // réservé à l'administrateur : comptes
   return data;
 }
 function dialogue(titre, contenu, actions) {
@@ -659,7 +659,7 @@ function roleMasse(ids) {
     (close) => h('button', { class: 'pri', onclick: async (e) => { e.target.disabled = true; msg.textContent = '';
       const { error } = await sb.from('profiles').update({ role: sel.value }).in('id', ids);
       if (error) { msg.textContent = error.message; e.target.disabled = false; return; }
-      noter('Rôle changé en masse', ROLE[sel.value], `${ids.length} compte(s)`); close(); show(); } }, 'Valider'));
+      noter('Rôle changé en masse', ROLE[sel.value], `${ids.length} compte(s)`, true); close(); show(); } }, 'Valider'));
 }
 async function supprCompte(r) {
   if (!(await confirmer(`Supprimer le compte de ${r.prenom} ${r.nom} ?\n\nLa personne ne pourra plus se connecter. Si elle a déjà fait des commandes, des ventes ou des mouvements de stock, son nom reste affiché sur ceux-ci.`))) return;
@@ -684,7 +684,7 @@ async function comptes(box, keep) {
         l.push(...data.results);
       } catch (x) { panne = x.message; break; }
     }
-    if (l.length) noter('Comptes créés', role.value === 'prof' ? 'professeurs' : 'élèves', l.filter((r) => !r.error).map((r) => r.email).join(', '));
+    if (l.length) noter('Comptes créés', role.value === 'prof' ? 'professeurs' : 'élèves', l.filter((r) => !r.error).map((r) => r.email).join(', '), true);
     // on affiche le résultat directement (sans tout recharger derrière) : après une longue opération, mieux vaut ne pas
     // risquer un second aller-retour réseau qui bloquerait l'écran ; un bouton « Rafraîchir » permet de recharger à la demande
     res.replaceChildren(
@@ -706,9 +706,9 @@ async function comptes(box, keep) {
       h('button', { onclick: () => roleMasse([...selection]) }, 'Changer le rôle'),
       h('button', { onclick: () => mdpMasse([...selection], rows, emails, deselectionner) }, 'Mot de passe aléatoire'),
       h('button', { onclick: async (e) => { e.target.disabled = true; const { error } = await sb.from('profiles').update({ actif: true }).in('id', [...selection]);
-        if (error) { e.target.disabled = false; return notif(error.message, 'err'); } noter('Comptes activés', '', `${selection.size} compte(s)`); show(); } }, 'Activer'),
+        if (error) { e.target.disabled = false; return notif(error.message, 'err'); } noter('Comptes activés', '', `${selection.size} compte(s)`, true); show(); } }, 'Activer'),
       h('button', { onclick: async (e) => { e.target.disabled = true; const { error } = await sb.from('profiles').update({ actif: false }).in('id', [...selection]);
-        if (error) { e.target.disabled = false; return notif(error.message, 'err'); } noter('Comptes désactivés', '', `${selection.size} compte(s)`); show(); } }, 'Désactiver'),
+        if (error) { e.target.disabled = false; return notif(error.message, 'err'); } noter('Comptes désactivés', '', `${selection.size} compte(s)`, true); show(); } }, 'Désactiver'),
       h('button', { class: 'bad', onclick: async (e) => {
         const ids = [...selection];
         if (!(await confirmer(`Supprimer ${ids.length} compte(s) ?\n\nLes personnes ne pourront plus se connecter. Celles qui ont déjà des commandes, ventes ou mouvements de stock seront anonymisées plutôt que supprimées.`))) return;
@@ -756,7 +756,7 @@ async function sauvegarde() {
   dl('suivi_eleves', must(await sb.from('vue_suivi_eleves').select('*')));
   fichiers.push({ name: 'LISEZMOI.txt', text: `Sauvegarde Plants du lycée du ${jour}\r\n\r\nChaque fichier .csv s'ouvre avec Excel ou LibreOffice (séparateur point-virgule, encodage UTF-8).\r\nFichiers : ${fichiers.map((f) => f.name).join(', ')}.\r\nContient des données personnelles (clients) : à conserver en lieu sûr et à ne pas diffuser.\r\n` });
   downloadBlob(`sauvegarde_plants_${jour}.zip`, zipBlob(fichiers));
-  noter('Sauvegarde téléchargée', `sauvegarde_plants_${jour}.zip`, fichiers.length + ' fichier(s)');
+  noter('Sauvegarde téléchargée', `sauvegarde_plants_${jour}.zip`, fichiers.length + ' fichier(s)', true);
 }
 async function syncAvant() {
   const { data, error } = await sb.functions.invoke('sync-sheet', { body: {} });
@@ -773,16 +773,16 @@ async function campagne(box) {
       h('p', {}, 'Le changement d\'année est automatique : une campagne va de septembre à août (production en automne, ventes au printemps). Les nouveaux stocks et ventes comptent tout de suite pour la campagne suivante, et le Google Sheet crée tout seul l\'onglet de la nouvelle année. Il n\'y a rien à régler.'),
       h('p', { class: 'mut' }, 'Avant toute suppression : la mise à jour du Google Sheet est lancée automatiquement, et une sauvegarde CSV peut être téléchargée.'),
       h('div', { class: 'bar' }, btn('Télécharger la sauvegarde (ZIP)', async () => { await sauvegarde(); ok('Sauvegarde téléchargée : un seul fichier ZIP contenant tous les CSV.'); }, 'pri'),
-        btn('Dégeler le Google Sheet', async () => { const { error } = await sb.rpc('degeler_sheet'); if (error) throw error; noter('Google Sheet dégelé'); ok('Google Sheet dégelé : il se remet à jour à partir des données actuelles (dans la minute).'); }, '')),
+        btn('Dégeler le Google Sheet', async () => { const { error } = await sb.rpc('degeler_sheet'); if (error) throw error; noter('Google Sheet dégelé', '', '', true); ok('Google Sheet dégelé : il se remet à jour à partir des données actuelles (dans la minute).'); }, '')),
       h('p', { class: 'mut' }, 'Quand une suppression est faite pendant la campagne en cours (essais, tests), le Google Sheet de cette campagne est figé pour ne pas perdre ses chiffres. « Dégeler » le remet à jour normalement. À ne pas utiliser en vraie fin de campagne : l\'année suivante s\'ouvre toute seule en septembre.')),
     h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Élèves'),
       h('p', { class: 'mut' }, 'Désactiver : plus de connexion possible, historique conservé. Supprimer : comptes effacés ; ceux qui ont un historique sont anonymisés (« Ancien élève ») et bloqués.'),
       h('div', { class: 'bar' },
-        btn('Désactiver tous les élèves', async () => { if (!(await confirmer('Désactiver TOUS les comptes élèves ?'))) return; const { data, error } = await sb.rpc('archiver_eleves'); if (error) throw error; noter('Tous les élèves désactivés', '', data + ' compte(s)'); ok(data + ' compte(s) désactivé(s).'); }),
+        btn('Désactiver tous les élèves', async () => { if (!(await confirmer('Désactiver TOUS les comptes élèves ?'))) return; const { data, error } = await sb.rpc('archiver_eleves'); if (error) throw error; noter('Tous les élèves désactivés', '', data + ' compte(s)', true); ok(data + ' compte(s) désactivé(s).'); }),
         btn('Supprimer tous les comptes élèves', async () => { if (!(await demander('SUPPRIMER'))) return; const d = await gerer({ action: 'purge_eleves' }); ok(`${d.supprimes} compte(s) supprimé(s), ${d.archives} anonymisé(s).`); }))),
     h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Commandes et ventes'),
       h('p', { class: 'mut' }, 'Supprime toutes les commandes en ligne et toutes les ventes de caisse (le catalogue, le stock et les fiches clients restent). Refusé s\'il reste des commandes non retirées ou des virements à recevoir.'),
-      btn('Supprimer toutes les commandes et ventes', async () => { if (!(await demander('SUPPRIMER'))) return; if (!(await syncAvant())) return; const { data, error } = await sb.rpc('purger_commandes'); if (error) throw error; noter('Commandes et ventes supprimées', '', `${data.commandes} commande(s), ${data.ventes_caisse} vente(s) de caisse`); ok(`${data.commandes} commande(s) et ${data.ventes_caisse} vente(s) de caisse supprimées.`); })),
+      btn('Supprimer toutes les commandes et ventes', async () => { if (!(await demander('SUPPRIMER'))) return; if (!(await syncAvant())) return; const { data, error } = await sb.rpc('purger_commandes'); if (error) throw error; noter('Commandes et ventes supprimées', '', `${data.commandes} commande(s), ${data.ventes_caisse} vente(s) de caisse`, true); ok(`${data.commandes} commande(s) et ${data.ventes_caisse} vente(s) de caisse supprimées.`); })),
     h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Tout supprimer et repartir à zéro'),
       h('p', { class: 'mut' }, 'Supprime les commandes, les ventes, tout le catalogue et le stock, les retraits et les comptes élèves. Sont conservés : les comptes professeurs, les canaux de vente et les fiches clients. Une sauvegarde CSV est téléchargée avant, et le Google Sheet est mis à jour.'),
       btn('Tout supprimer — nouvelle campagne', async () => {
@@ -790,7 +790,7 @@ async function campagne(box) {
         if (!(await syncAvant())) return;
         await sauvegarde();
         const { data, error } = await sb.rpc('nouvelle_campagne'); if (error) throw error;
-        noter('NOUVELLE CAMPAGNE : tout supprimé', '', `${data.commandes} commande(s), ${data.ventes_caisse} vente(s), ${data.produits} produit(s)`);
+        noter('NOUVELLE CAMPAGNE : tout supprimé', '', `${data.commandes} commande(s), ${data.ventes_caisse} vente(s), ${data.produits} produit(s)`, true);
         const d = await gerer({ action: 'purge_eleves' });
         ok(`Terminé : ${data.commandes} commande(s), ${data.ventes_caisse} vente(s), ${data.produits} produit(s) supprimés ; ${d.supprimes} compte(s) élève supprimé(s), ${d.archives} anonymisé(s).`); })),
     sortie);
