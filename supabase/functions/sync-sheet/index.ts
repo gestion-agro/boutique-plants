@@ -185,20 +185,22 @@ Deno.serve(async (req) => {
       await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ repeatCell: { range: { sheetId: syn.sheetId, startRowIndex: 3, endRowIndex: 60, startColumnIndex: 3, endColumnIndex: 4 }, cell: { userEnteredFormat: { numberFormat: { type: "PERCENT", pattern: "0%;-0%;;@" } } }, fields: "userEnteredFormat.numberFormat" } }] }) });
     };
 
-    // Onglet « Catalogue » : reflet exact du catalogue du site (produit, variété, catégorie, prix, stock, visible) ; réécrit à chaque synchronisation.
-    const ecrireCatalogue = async () => {
+    // Onglet « Catalogue » (toujours à jour) et « Catalogue AAAA » (daté, une copie par campagne) : reflet du catalogue du site
+    // (produit, variété, catégorie, prix, stock, visible). Réécrits à chaque synchronisation TANT QUE la campagne est en cours ;
+    // dès que l'année change, l'onglet de l'année précédente n'est plus touché et garde la liste telle qu'elle était.
+    const ecrireCatalogue = async (nom: string, datee: boolean) => {
       const { data: ps, error } = await admin.from("produits").select("nom,variete,categorie,prix,stock,actif").order("categorie").order("nom").order("variete");
       if (error) throw new Error("Base (catalogue) : " + error.message);
       const rm = await (await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
-      let tab = (rm.sheets ?? []).map((t: any) => t.properties).find((t: any) => t.title === "Catalogue");
+      let tab = (rm.sheets ?? []).map((t: any) => t.properties).find((t: any) => t.title === nom);
       const nouveau = !tab;
       if (!tab) {
-        const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: "Catalogue", gridProperties: { frozenRowCount: 3 } } } }] }) });
-        const j = await r.json(); if (!r.ok) throw new Error("Google (onglet Catalogue) : " + JSON.stringify(j));
+        const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: nom, gridProperties: { frozenRowCount: 3 } } } }] }) });
+        const j = await r.json(); if (!r.ok) throw new Error(`Google (onglet ${nom}) : ` + JSON.stringify(j));
         tab = j.replies[0].addSheet.properties;
       }
       const sid = tab.sheetId, rows = (ps ?? []) as any[], fin = Math.max(rows.length + 3, 400);
-      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'Catalogue'!A1:F${fin}`] }) });
+      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:F${fin}`] }) });
       if (nouveau) await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
         { repeatCell: { range: { sheetId: sid, startRowIndex: 2, endRowIndex: 3, startColumnIndex: 0, endColumnIndex: 6 }, cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } }, backgroundColor: { red: 0.18, green: 0.42, blue: 0.24 } } }, fields: "userEnteredFormat(textFormat,backgroundColor)" } },
         { repeatCell: { range: { sheetId: sid, startRowIndex: 3, endRowIndex: 1000, startColumnIndex: 3, endColumnIndex: 4 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "#,##0.00 €" } } }, fields: "userEnteredFormat.numberFormat" } },
@@ -206,12 +208,15 @@ Deno.serve(async (req) => {
         { updateDimensionProperties: { range: { sheetId: sid, dimension: "COLUMNS", startIndex: 0, endIndex: 6 }, properties: { pixelSize: 140 }, fields: "pixelSize" } },
       ] }) });
       const maj = new Date().toLocaleString("fr-FR", { timeZone: "Europe/Paris" });
+      const note = datee
+        ? `Catalogue de la campagne ${nom.replace("Catalogue ", "")}, mis à jour automatiquement tant que cette campagne est en cours (dernière màj le ${maj}). Une fois la campagne suivante commencée, cet onglet n'est plus touché : il garde la liste telle qu'elle était. Ne rien saisir ici.`
+        : `Catalogue actuel du site, mis à jour automatiquement le ${maj}. Pour changer un prix ou un produit : espace lycée › Produits. Ne rien saisir ici.`;
       const rw = await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "RAW", data: [
-        { range: "'Catalogue'!A1", values: [["Catalogue du site (lecture seule)"]] },
-        { range: "'Catalogue'!A2", values: [[`Mis à jour automatiquement le ${maj}. Pour changer un prix ou un produit : espace lycée › Produits. Ne rien saisir ici.`]] },
-        { range: "'Catalogue'!A3:F3", values: [["Espèce", "Variété", "Catégorie", "Prix unitaire (€)", "Stock", "Visible sur le site"]] },
-        { range: `'Catalogue'!A4:F${3 + rows.length}`, values: rows.map((p) => [p.nom, p.variete ?? "", p.categorie ?? "", Number(p.prix), Number(p.stock ?? 0), p.actif ? "oui" : "non"]) }].filter((d: any) => d.values.length) }) });
-      const jw = await rw.json(); if (!rw.ok) throw new Error("Google (écriture Catalogue) : " + JSON.stringify(jw));
+        { range: `'${nom}'!A1`, values: [[datee ? `Catalogue ${nom.replace("Catalogue ", "")} (lecture seule)` : "Catalogue du site (lecture seule)"]] },
+        { range: `'${nom}'!A2`, values: [[note]] },
+        { range: `'${nom}'!A3:F3`, values: [["Espèce", "Variété", "Catégorie", "Prix unitaire (€)", "Stock", "Visible sur le site"]] },
+        { range: `'${nom}'!A4:F${3 + rows.length}`, values: rows.map((p) => [p.nom, p.variete ?? "", p.categorie ?? "", Number(p.prix), Number(p.stock ?? 0), p.actif ? "oui" : "non"]) }].filter((d: any) => d.values.length) }) });
+      const jw = await rw.json(); if (!rw.ok) throw new Error(`Google (écriture ${nom}) : ` + JSON.stringify(jw));
       return rows.length;
     };
 
@@ -285,14 +290,14 @@ Deno.serve(async (req) => {
       if (Number(y) <= gel) { out[y] = { ignore: "campagne clôturée (données supprimées) : Google Sheet conservé tel quel" }; continue; }
       const { data, error } = await admin.rpc("bilan_quantites", { p_annee: Number(y), p_token: reg.valeur });
       if (error) throw new Error("Base : " + error.message);
-      if (!data || !(data as any[]).length) { out[y] = { ignoree: "aucune donnée : onglet conservé tel quel" }; continue; }
+      // les onglets de la campagne sont créés dès le début (même sans données), pour qu'on les voie tout de suite
       const cree = await ensureTab(y);
       const nvCol = await alignerCanaux();
       const rh = await fetch(`${base}/values/${encodeURIComponent(`'${y}'!F${L1 - 1}:AZ${L1 - 1}`)}`, { headers: gh });
       const jh = await rh.json(); if (!rh.ok) throw new Error(`Google (en-têtes ${y}) : ` + JSON.stringify(jh));
       const hd = canauxDe(jh.values?.[0], y), nc = hd.length, lastL = colL(COL0 + nc - 1);   // nc = canaux + « Autres canaux »
       const agg: Record<string, { espece: string; variete: string; categorie: string; prod: number; can: number[]; ca: number[]; prix: number | null }> = {};
-      for (const r of data as any[]) {
+      for (const r of (data ?? []) as any[]) {
         const k = norm(r.espece) + "|" + norm(r.variete);
         const o = agg[k] ??= { espece: r.espece, variete: r.variete ?? "", categorie: r.categorie, prod: 0, can: Array(nc).fill(0), ca: Array(nc).fill(0), prix: null };
         if (r.prix != null) o.prix = Math.max(o.prix ?? 0, Number(r.prix));
@@ -322,7 +327,8 @@ Deno.serve(async (req) => {
       let nq = 0; try { nq = await ecrireQuestionnaire(y); } catch (e) { nq = -1; out[y + "_questionnaire"] = String((e as Error).message ?? e); }
       out[y] = { produitsAvecDonnees: Object.keys(agg).length, reponsesQuestionnaire: nq, produitsAjoutes: ajoutes, ...(cree ? { ongletCree: true } : {}), ...(nvCol ? { colonnesCanauxAjoutees: nvCol } : {}) };
     }
-    out.catalogue = { produits: await ecrireCatalogue() };
+    out.catalogue = { produits: await ecrireCatalogue("Catalogue", false) };
+    if (Number(campagne) > gel) out[`catalogue_${campagne}`] = { produits: await ecrireCatalogue(`Catalogue ${campagne}`, true) };
     return json({ ok: true, annees: out, url: `https://docs.google.com/spreadsheets/d/${sheetId}/edit` });
   } catch (e) { return json({ error: String((e as Error).message ?? e) }, 500); }
 });
