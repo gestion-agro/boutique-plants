@@ -949,11 +949,11 @@ async function resultatsQuestionnaire() {
       // texte libre : une seule ligne agrégée côté bilan ("réponse libre : non détaillée") ; on affiche la vraie liste à côté (migration 37), sans nom de client
       if (l.length === 1 && l[0].reponse === '(réponse libre : non détaillée)') {
         const reps = parQL.get(q) || [];
-        return h('div', { class: 'panel' }, h('b', {}, q), h('p', { class: 'mut' }, `${l[0].nb} réponse(s) sur ${l[0].total} commande(s). Réponses (sans le nom du client ; voir l'onglet Clients pour retrouver qui a répondu quoi) :`),
+        return h('details', { class: 'panel qres', open: true }, h('summary', {}, q), h('p', { class: 'mut' }, `${l[0].nb} réponse(s) sur ${l[0].total} commande(s). Réponses (sans le nom du client ; voir l'onglet Clients pour retrouver qui a répondu quoi) :`),
           reps.length ? h('div', { class: 'scroll', style: 'max-height:280px' }, h('ul', { style: 'margin:0;padding-left:18px' }, reps.map((r) => h('li', { style: 'margin-bottom:4px' }, r))))
             : (errL ? h('p', { class: 'err' }, errL.message + ' (migration 37 passée ?)') : ''));
       }
-      return h('div', { class: 'panel' }, h('b', {}, q), h('table', {}, l.map((r) => { const pct = r.total ? Math.round((100 * r.nb) / r.total) : 0;
+      return h('details', { class: 'panel qres', open: true }, h('summary', {}, q), h('table', {}, l.map((r) => { const pct = r.total ? Math.round((100 * r.nb) / r.total) : 0;
         return h('tr', {}, h('td', {}, r.reponse), h('td', { style: 'width:55%' }, h('div', { style: `background:#2e6e3e;height:14px;border-radius:4px;width:${Math.max(pct, 1)}%`, role: 'img', 'aria-label': pct + ' %' })), h('td', {}, `${r.nb} (${pct} %)`)); })));
     }));
   };
