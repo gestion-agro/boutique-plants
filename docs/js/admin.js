@@ -59,7 +59,7 @@ async function show() {
       .catch((e) => { if (monGen === showGen) corps.replaceChildren(h('p', { class: 'err' }, e.message)); });
   }
   // ordre pensé pour suivre les dépendances : un canal doit exister avant un retrait, un compte avant d'apparaître dans le suivi élèves
-  let tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['produits', 'Produits'], ['stock', 'Stock'], ['canaux', 'Canaux'], ['creneaux', 'Retraits'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
+  let tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['produits', 'Produits'], ['stock', 'Stock'], ['canaux', 'Canaux'], ['creneaux', 'Retraits'], ['clients', 'Clients'], ['suivi', 'Suivi']];
   if (estBtsa2()) tabs = [['produits', 'Mes produits'], ['stock', 'Stock'], ['mesventes', 'Mes ventes']];
   else {
     tabs.splice(6, 0, ['questionnaire', 'Questionnaire']);                 // résultats pour tout le personnel, modification pour le catalogue
@@ -230,9 +230,10 @@ async function ventesCaisse(box) {
     out.replaceChildren(
       h('div', { class: 'panel' }, h('b', {}, `${ok.length} vente(s) — ${eur(sum(() => true))}`), h('p', { class: 'mut' }, Object.entries(PAYL).filter(([k]) => k !== 'cheque' || sum((r) => r.paiement === k) > 0).map(([k, v]) => `${v} ${eur(sum((r) => r.paiement === k))}`).join(' · ') + '  |  ' + Object.entries(parCanal).map(([k, v]) => `${k} ${eur(v)}`).join(' · '))),
       h('h2', {}, 'Par produit'), h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Produit', 'Quantité', 'CA'].map((x) => h('th', {}, x))), Object.entries(parProd).sort((x, y) => y[1].q - x[1].q).map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', {}, v.q), h('td', {}, eur(v.ca)))))),
-      h('h2', {}, 'Toutes les ventes'), h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Par', 'Canal', 'Paiement', 'Remise', 'Total', ''].map((x) => h('th', {}, x))), rows.map((r) => h('tr', { style: r.annulee ? 'opacity:.5;text-decoration:line-through' : '' },
-        h('td', {}, new Date(r.created_at).toLocaleString('fr-FR')), h('td', {}, r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : ''), h('td', {}, r.canaux?.nom || ''), h('td', {}, PAYL[r.paiement]), h('td', {}, Number(r.remise) ? eur(r.remise) : ''), h('td', {}, eur(r.total)), h('td', {}, r.annulee ? 'annulée' : ''))))),
-      h('button', { onclick: () => download('ventes_caisse.csv', toCSV(rows.map((r) => ({ date: r.created_at, eleve: r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : '', canal: r.canaux?.nom || '', paiement: PAYL[r.paiement], remise: r.remise, total: r.total, annulee: r.annulee ? 'oui' : '' })))) }, 'Exporter CSV'));
+      h('div', { class: 'bar', style: 'justify-content:space-between;align-items:center' }, h('h2', { style: 'margin:0' }, 'Toutes les ventes'),
+        h('button', { onclick: () => download('ventes_caisse.csv', toCSV(rows.map((r) => ({ date: r.created_at, eleve: r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : '', canal: r.canaux?.nom || '', paiement: PAYL[r.paiement], remise: r.remise, total: r.total, annulee: r.annulee ? 'oui' : '' })))) }, 'Exporter CSV')),
+      h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Par', 'Canal', 'Paiement', 'Remise', 'Total', ''].map((x) => h('th', {}, x))), rows.map((r) => h('tr', { style: r.annulee ? 'opacity:.5;text-decoration:line-through' : '' },
+        h('td', {}, new Date(r.created_at).toLocaleString('fr-FR')), h('td', {}, r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : ''), h('td', {}, r.canaux?.nom || ''), h('td', {}, PAYL[r.paiement]), h('td', {}, Number(r.remise) ? eur(r.remise) : ''), h('td', {}, eur(r.total)), h('td', {}, r.annulee ? 'annulée' : ''))))));
   }
   du.onchange = au.onchange = charge;
   const lien = h('a', { href: '#', target: '_blank', rel: 'noopener', style: 'display:none;align-self:flex-end;padding:9px 0' }, 'Ouvrir le Google Sheet');
@@ -466,14 +467,14 @@ async function creneauxView(box) {
   const canaux = must(await sb.from('canaux').select('*').order('nom'));
   const rows = must(await sb.from('creneaux').select('id,date,heure_debut,heure_fin,libelle,capacite,actif,prive,canaux(nom)').order('date', { ascending: false }).limit(100));
   const f = h('form', { class: 'panel', onsubmit: async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f));
-    const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, libelle: d.libelle?.trim() || null, capacite: d.capacite ? +d.capacite : null, prive: !!d.prive }); if (error) alert(error.message); else show(); } },
+    const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, libelle: d.libelle?.trim() || null, prive: !!d.prive }); if (error) alert(error.message); else show(); } },
     h('h2', {}, 'Nouveau retrait'),
     h('p', { class: 'mut' }, 'Un retrait = une date (et éventuellement un créneau horaire) où les clients peuvent venir chercher et payer leur commande, pour un canal donné (onglet Canaux). C\u2019est ce que les clients choisissent au moment de commander sur la boutique.'),
     h('p', { class: 'mut' }, 'Une vente privée n\u2019apparaît pas dans la liste publique des retraits proposés sur la boutique : seules les personnes qui ont reçu le lien direct (bouton « Copier le lien ») peuvent le voir et commander, par exemple pour un CSE ou un événement réservé.'),
     !canaux.length && h('p', { class: 'err' }, 'Aucun canal de vente pour le moment : créez-en un d\u2019abord dans l\u2019onglet Canaux, sinon aucun retrait ne pourra être créé.'),
     h('div', { class: 'cols', style: 'align-items:end' },
       h('label', {}, 'Canal', h('select', { name: 'canal' }, canaux.map((c) => h('option', { value: c.id }, c.nom)))),
-      h('label', {}, 'Date', h('input', { name: 'date', type: 'date', required: true })), h('label', {}, 'Nom (facultatif, ex. CSE Dupont)', h('input', { name: 'libelle', maxlength: 60 })), h('label', {}, 'Nb max de commandes (vide = illimité)', h('input', { name: 'capacite', type: 'number', min: 1 })),
+      h('label', {}, 'Date', h('input', { name: 'date', type: 'date', required: true })), h('label', {}, 'Nom (facultatif, ex. CSE Dupont)', h('input', { name: 'libelle', maxlength: 60 })),
       h('label', { style: 'flex-direction:row;align-items:center;gap:8px' }, h('input', { name: 'prive', type: 'checkbox', checked: true }), 'Vente privée')), h('button', { class: 'pri' }, 'Ajouter'));
   const hres = (r) => r.heure_debut ? r.heure_debut.slice(0, 5) + (r.heure_fin ? '–' + r.heure_fin.slice(0, 5) : '') : '';
   const chk = (r) => h('input', { type: 'checkbox', checked: r.actif, 'aria-label': 'Visible sur la boutique', onchange: async (e) => { await sb.from('creneaux').update({ actif: e.target.checked }).eq('id', r.id); } });
@@ -481,13 +482,12 @@ async function creneauxView(box) {
   const carte = (r) => h('article', { class: 'cc rc' },
     h('div', { class: 'cc-top' }, h('b', { class: 'cc-nom' }, (jr => jr.charAt(0).toUpperCase() + jr.slice(1))(new Date(r.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))), r.prive && h('span', { class: 'badge val' }, '🔒 Privée')),
     h('div', { class: 'cc-ret' }, `📍 ${r.canaux.nom}`, r.libelle ? ` – ${r.libelle}` : '', hres(r) ? h('br') : '', hres(r) ? `🕒 ${hres(r)}` : ''),
-    h('div', { class: 'mut' }, `Places : ${r.capacite ?? 'illimitées'}`),
     h('label', { class: 'rc-vis' }, chk(r), h('span', {}, 'Visible sur la boutique')),
     h('div', { class: 'cc-act' }, btns(r)));
   const phone = matchMedia('(max-width:700px)').matches;
   box.replaceChildren(phone ? h('details', { class: 'fold' }, h('summary', {}, '＋ Nouveau retrait'), f) : f,
-    h('div', { class: 'scroll rtx' }, h('table', {}, h('tr', {}, ['Date', 'Heure', 'Canal', 'Nom', 'Max', 'Visible', ''].map((x) => h('th', {}, x))),
-      rows.map((r) => h('tr', {}, h('td', {}, r.date), h('td', {}, hres(r)), h('td', {}, r.canaux.nom), h('td', {}, (r.libelle || '') + (r.prive ? ' 🔒 privée' : '')), h('td', {}, r.capacite ?? '∞'), h('td', {}, chk(r)), h('td', {}, btns(r)))))),
+    h('div', { class: 'scroll rtx' }, h('table', {}, h('tr', {}, ['Date', 'Heure', 'Canal', 'Nom', 'Visible', ''].map((x) => h('th', {}, x))),
+      rows.map((r) => h('tr', {}, h('td', {}, r.date), h('td', {}, hres(r)), h('td', {}, r.canaux.nom), h('td', {}, (r.libelle || '') + (r.prive ? ' 🔒 privée' : '')), h('td', {}, chk(r)), h('td', {}, btns(r)))))),
     h('div', { class: 'cmd-c' }, rows.map(carte)));
 }
 
@@ -895,16 +895,26 @@ async function questionnaireView(box) {
   const TYPES = [['texte', 'Texte libre'], ['nombre', 'Nombre (ex. âge)'], ['choix', 'Choix dans une liste']];
   const renum = async (liste) => { for (let i = 0; i < liste.length; i++) if (liste[i].ordre !== i + 1) { const { error } = await sb.from('questions').update({ ordre: i + 1 }).eq('id', liste[i].id); if (error) throw error; } };
   const bouger = async (i, d) => { const l = [...qs]; const j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; try { await renum(l); noter('Questionnaire : question déplacée', l[j].libelle); show(); } catch (x) { notif(x.message); } };
-  const carte = (q, i) => {
-    const lib = h('input', { value: q.libelle, maxlength: 120, 'aria-label': 'Question' }), typ = h('select', { 'aria-label': 'Type de réponse' }, TYPES.map(([v, l]) => h('option', { value: v, selected: q.type === v }, l)));
+  // une question existante s'affiche figée (lecture seule) ; "Modifier" ouvre une fenêtre dédiée pour changer son texte/type/réponses.
+  const modifierQuestion = (q) => {
+    const lib = h('input', { value: q.libelle, maxlength: 120, required: true, 'aria-label': 'Question' }), typ = h('select', { 'aria-label': 'Type de réponse' }, TYPES.map(([v, l]) => h('option', { value: v, selected: q.type === v }, l)));
     const opt = h('textarea', { rows: 4, 'aria-label': 'Choix possibles' }, q.options || ''), ob = h('input', { type: 'checkbox', checked: q.obligatoire }), ac = h('input', { type: 'checkbox', checked: q.actif });
-    const lopt = h('label', {}, '', opt), maj = () => { lopt.firstChild.textContent = 'Réponses possibles (une par ligne)'; lopt.style.display = typ.value !== 'choix' ? 'none' : 'flex'; }; typ.onchange = maj; maj();
-    return h('div', { class: 'panel' }, h('div', { class: 'cols3' }, h('label', {}, 'Question', lib), h('label', {}, 'Type de réponse', typ), lopt),
-      h('div', { class: 'bar', style: 'align-items:center' }, h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ob, 'Obligatoire'), h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ac, 'Affichée sur le site'),
-        h('div', { class: 'bar', style: 'margin-left:auto;gap:14px;align-items:center' },
-        h('button', { class: 'pri', onclick: async () => { if (lib.value.trim().length < 2) return notif('Question trop courte');
-          const { error } = await sb.from('questions').update({ libelle: lib.value.trim(), type: typ.value, options: typ.value === 'choix' ? opt.value.trim() : (typ.value === 'nombre' ? (q.options || '') : ''), obligatoire: ob.checked, actif: ac.checked }).eq('id', q.id);
-          if (error) return notif(error.message); noter('Questionnaire : question modifiée', lib.value.trim(), `${typ.value}${ob.checked ? ', obligatoire' : ''}${ac.checked ? '' : ', masquée'}`); notif('Question enregistrée'); show(); } }, 'Enregistrer'),
+    const lopt = h('label', {}, 'Réponses possibles (une par ligne)', opt), maj = () => { lopt.style.display = typ.value !== 'choix' ? 'none' : 'flex'; }; typ.onchange = maj; maj();
+    dialogue('Modifier la question', h('div', {},
+      h('div', { class: 'cols3' }, h('label', {}, 'Question', lib), h('label', {}, 'Type de réponse', typ), lopt),
+      h('div', { class: 'bar', style: 'margin-top:12px' }, h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ob, 'Obligatoire'), h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ac, 'Affichée sur le site'))),
+      (fermer) => h('button', { class: 'pri', onclick: async () => { if (lib.value.trim().length < 2) return notif('Question trop courte');
+        const { error } = await sb.from('questions').update({ libelle: lib.value.trim(), type: typ.value, options: typ.value === 'choix' ? opt.value.trim() : (typ.value === 'nombre' ? (q.options || '') : ''), obligatoire: ob.checked, actif: ac.checked }).eq('id', q.id);
+        if (error) return notif(error.message); fermer(); noter('Questionnaire : question modifiée', lib.value.trim(), `${typ.value}${ob.checked ? ', obligatoire' : ''}${ac.checked ? '' : ', masquée'}`); notif('Question enregistrée'); show(); } }, 'Enregistrer'));
+  };
+  const carte = (q, i) => {
+    const detail = [TYPES.find(([v]) => v === q.type)?.[1] || q.type];
+    if (q.type === 'choix' && q.options) detail.push(q.options.split('\n').map((x) => x.trim()).filter(Boolean).join(', '));
+    if (q.obligatoire) detail.push('Obligatoire'); if (!q.actif) detail.push('Masquée sur le site');
+    return h('div', { class: 'panel' }, h('div', { class: 'bar', style: 'justify-content:space-between;align-items:flex-start;flex-wrap:wrap' },
+      h('div', {}, h('b', { style: 'font-size:1.05rem' }, q.libelle), h('div', { class: 'mut' }, detail.join(' · '))),
+      h('div', { class: 'bar', style: 'gap:14px;align-items:center' },
+        h('button', { onclick: () => modifierQuestion(q) }, 'Modifier'),
         h('span', { class: 'bar', style: 'gap:4px' }, h('button', { onclick: () => bouger(i, -1), disabled: i === 0, 'aria-label': 'Monter' }, '↑'), h('button', { onclick: () => bouger(i, 1), disabled: i === qs.length - 1, 'aria-label': 'Descendre' }, '↓')),
         h('button', { class: 'bad', onclick: async () => { if (!confirm(`Supprimer la question « ${q.libelle} » ? Les réponses déjà données restent enregistrées.`)) return;
           const { error } = await sb.from('questions').delete().eq('id', q.id); if (error) return notif(error.message); noter('Questionnaire : question supprimée', q.libelle); show(); } }, 'Supprimer'))));
@@ -914,7 +924,7 @@ async function questionnaireView(box) {
   const add = h('form', { class: 'panel', onsubmit: async (e) => { e.preventDefault();
     const { error } = await sb.from('questions').insert({ libelle: nl.value.trim(), type: nt.value, options: nt.value === 'choix' ? no.value.trim() : '', ordre: qs.length + 1 });
     if (error) return notif(error.message); noter('Questionnaire : question ajoutée', nl.value.trim()); show(); } },
-    h('h2', { style: 'margin-top:0' }, 'Nouvelle question'), h('div', { class: 'cols3' }, h('label', {}, 'Question', nl), h('label', {}, 'Type de réponse', nt), lnew), h('button', { class: 'pri' }, 'Ajouter la question'));
+    h('h2', { style: 'margin-top:0' }, 'Nouvelle question'), h('div', { class: 'cols3' }, h('label', {}, 'Question', nl), h('label', {}, 'Type de réponse', nt), lnew), h('button', { class: 'pri', style: 'margin-top:14px' }, 'Ajouter la question'));
   box.replaceChildren(res, h('h2', {}, 'Modifier le questionnaire'), h('p', { class: 'mut' }, 'Ces questions s\u2019affichent dans le panier de la boutique, sous les coordonnées du client. Les réponses restent liées à la commande ; le Google Sheet ne reçoit que des résultats anonymes, comptés par choix, par texte ou par nombre (onglet « Questionnaire »). Pensez à vérifier le texte de consentement (mentions légales) si vous ajoutez des questions sensibles.'),
     ...qs.map(carte), add);
 }

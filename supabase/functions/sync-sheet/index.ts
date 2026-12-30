@@ -9,6 +9,15 @@ const COL0 = 5;                                                                 
 const L1 = 7, L2 = 260;                                                              // lignes de données de chaque onglet
 const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const b64url = (b: ArrayBuffer | string) => btoa(typeof b === "string" ? b : String.fromCharCode(...new Uint8Array(b))).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+// Une synchronisation fait des dizaines d'appels à l'API Google Sheets d'affilée : en cas de quota dépassé (429) ou
+// d'indisponibilité passagère (503), Google demande de réessayer après un court délai plutôt que d'abandonner tout de suite.
+// Sans ce filet, un seul appel raté au mauvais moment pouvait laisser un onglet à moitié écrit (ex. en-têtes manquants)
+// sans qu'aucune erreur ne remonte, ce qui causait l'erreur « colonne introuvable » au prochain passage.
+const gfetch = async (url: string, opts: RequestInit) => {
+  let r = await fetch(url, opts);
+  for (let i = 0; i < 4 && (r.status === 429 || r.status === 503); i++) { await new Promise((res) => setTimeout(res, 400 * 2 ** i)); r = await fetch(url, opts); }
+  return r;
+};
 
 async function googleToken(sa: { client_email: string; private_key: string }) {
   const now = Math.floor(Date.now() / 1000);
@@ -55,27 +64,28 @@ Deno.serve(async (req) => {
     // crée l'onglet de l'année s'il n'existe pas, entièrement construit par le script (en-têtes, mise en forme, formules) —
     // ne dépend plus d'un onglet existant à copier, pour fonctionner même quand tous les onglets ont été supprimés.
     const ensureTab = async (y: string) => {
-      const rm = await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh });
+      const rm = await gfetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh });
       const jm = await rm.json(); if (!rm.ok) throw new Error("Google (onglets) : " + JSON.stringify(jm));
       const tabs = jm.sheets.map((t: any) => t.properties);
       if (tabs.some((t: any) => t.title === y)) return false;
       const { data: cs } = await admin.from("canaux").select("nom").order("nom");
       const hd = [...(cs ?? []).map((c: any) => String(c.nom).trim()).filter((v: string) => v), AUTRES];
       const lastL = colL(COL0 + hd.length - 1), totL = colL(COL0 + hd.length);
-      const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: y, index: 0, gridProperties: { frozenRowCount: L1 - 1, frozenColumnCount: 3 } } } }] }) });
+      const r = await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: y, index: 0, gridProperties: { frozenRowCount: L1 - 1, frozenColumnCount: 3 } } } }] }) });
       const j = await r.json(); if (!r.ok) throw new Error("Google (création onglet " + y + ") : " + JSON.stringify(j));
       const sid = j.replies[0].addSheet.properties.sheetId;
       const head = ["Espèce", "Variété", "Catégorie", "Qté prévue", "Qté produite", ...hd, COL_TOTAL];
       const tot = ["TOTAL", "", "", `=SUM(D${L1}:D${L2})`, `=SUM(E${L1}:E${L2})`, ...hd.map((_: string, i: number) => `=SUM(${colL(COL0 + i)}${L1}:${colL(COL0 + i)}${L2})`), `=SUM(${totL}${L1}:${totL}${L2})`];
       const totLignes = Array.from({ length: n }, (_, i) => [`=SUM(F${L1 + i}:${lastL}${L1 + i})`]);
-      await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
+      const rv = await gfetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
         { range: `'${y}'!A1`, values: [[`Suivi de la campagne ${y}`]] },
         { range: `'${y}'!A2`, values: [["« Qté prévue » : à remplir par les BTSA 1 lors du choix des plants (quantité qu'ils comptent produire). Le reste (Qté produite, ventes par canal, total) se met à jour automatiquement depuis le site. Une ligne par produit, ajoutée automatiquement au fur et à mesure des productions enregistrées."]] },
         { range: `'${y}'!A5:${totL}5`, values: [tot] },
         { range: `'${y}'!A6:${totL}6`, values: [head] },
         { range: `'${y}'!${totL}${L1}:${totL}${L2}`, values: totLignes },
       ] }) });
-      await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
+      const jv = await rv.json(); if (!rv.ok) throw new Error(`Google (en-têtes onglet ${y}) : ` + JSON.stringify(jv));   // sans cette vérification, un échec passait inaperçu et laissait l'onglet sans en-têtes
+      await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
         { repeatCell: { range: { sheetId: sid, startRowIndex: 5, endRowIndex: 6, startColumnIndex: 0, endColumnIndex: 6 + hd.length }, cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } }, backgroundColor: { red: 0.18, green: 0.42, blue: 0.24 }, wrapStrategy: "WRAP" } }, fields: "userEnteredFormat(textFormat,backgroundColor,wrapStrategy)" } },
         { repeatCell: { range: { sheetId: sid, startRowIndex: 4, endRowIndex: 5, startColumnIndex: 0, endColumnIndex: 6 + hd.length }, cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: "userEnteredFormat.textFormat.bold" } },
         { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true, fontSize: 14 } } }, fields: "userEnteredFormat.textFormat" } },
@@ -95,23 +105,23 @@ Deno.serve(async (req) => {
     const alignerCanaux = async () => {
       const { data: cs } = await admin.from("canaux").select("nom").order("nom");
       const noms = (cs ?? []).map((c: any) => String(c.nom).trim()).filter((n: string) => n && norm(n) !== "autres canaux");
-      const rm = await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh });
+      const rm = await gfetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh });
       const jm = await rm.json(); if (!rm.ok) throw new Error("Google (onglets) : " + JSON.stringify(jm));
       const tabs = jm.sheets.map((t: any) => t.properties);
       const annees = tabs.filter((t: any) => /^\d{4}$/.test(t.title));
       if (!annees.length) return 0;
-      const rg = await fetch(`${base}/values:batchGet?` + annees.map((t: any) => `ranges=${encodeURIComponent(`'${t.title}'!F${L1 - 1}:AZ${L1 - 1}`)}`).join("&"), { headers: gh });
+      const rg = await gfetch(`${base}/values:batchGet?` + annees.map((t: any) => `ranges=${encodeURIComponent(`'${t.title}'!F${L1 - 1}:AZ${L1 - 1}`)}`).join("&"), { headers: gh });
       const jg = await rg.json(); if (!rg.ok) throw new Error("Google (en-têtes) : " + JSON.stringify(jg));
       const hds: Record<string, string[]> = {};
       annees.forEach((t: any, i: number) => { hds[t.title] = canauxDe(jg.valueRanges[i].values?.[0], t.title); });
       let ajoutes = 0;
-      const write = (data: unknown[]) => fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data }) });
+      const write = (data: unknown[]) => gfetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data }) });
       for (const t of annees) {
         const hd = hds[t.title];
         for (const nom of noms) {
           if (hd.slice(0, -1).some((x) => norm(x) === norm(nom))) continue;
           const col = COL0 + hd.length - 1;                                   // position actuelle de « Autres canaux »
-          const ri = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ insertDimension: { range: { sheetId: t.sheetId, dimension: "COLUMNS", startIndex: col, endIndex: col + 1 }, inheritFromBefore: true } }] }) });
+          const ri = await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ insertDimension: { range: { sheetId: t.sheetId, dimension: "COLUMNS", startIndex: col, endIndex: col + 1 }, inheritFromBefore: true } }] }) });
           const ji = await ri.json(); if (!ri.ok) throw new Error(`Google (colonne ${nom}, ${t.title}) : ` + JSON.stringify(ji));
           const L = colL(col);
           await write([{ range: `'${t.title}'!${L}${L1 - 2}`, values: [[`=SUM(${L}${L1}:${L}${L2})`]] }, { range: `'${t.title}'!${L}${L1 - 1}`, values: [[nom]] }]);
@@ -121,14 +131,14 @@ Deno.serve(async (req) => {
       // Synthèse : une colonne par canal, qui pointe vers la ligne TOTAL de chaque onglet
       const syn = tabs.find((t: any) => norm(t.title) === "synthese");
       if (syn && ajoutes) {
-        const r4 = await (await fetch(`${base}/values/${encodeURIComponent("'" + syn.title + "'!A4:AZ4")}`, { headers: gh })).json();
+        const r4 = await (await gfetch(`${base}/values/${encodeURIComponent("'" + syn.title + "'!A4:AZ4")}`, { headers: gh })).json();
         const sh = ((r4.values?.[0] ?? []) as string[]).map(String);
-        const ra = await (await fetch(`${base}/values/${encodeURIComponent("'" + syn.title + "'!A5:A60")}`, { headers: gh })).json();
+        const ra = await (await gfetch(`${base}/values/${encodeURIComponent("'" + syn.title + "'!A5:A60")}`, { headers: gh })).json();
         const lignes: [number, string][] = ((ra.values ?? []) as string[][]).map((v, i) => [i + 5, String(v[0] ?? "")] as [number, string]).filter(([, y]) => hds[y]);
         for (const nom of noms) {
           if (sh.some((x, j) => j > 5 && norm(x) === norm(nom))) continue;
           const a = sh.findIndex((x) => norm(x) === "autres canaux"); if (a < 0) continue;
-          const ri = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ insertDimension: { range: { sheetId: syn.sheetId, dimension: "COLUMNS", startIndex: a, endIndex: a + 1 }, inheritFromBefore: true } }] }) });
+          const ri = await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ insertDimension: { range: { sheetId: syn.sheetId, dimension: "COLUMNS", startIndex: a, endIndex: a + 1 }, inheritFromBefore: true } }] }) });
           const ji = await ri.json(); if (!ri.ok) throw new Error(`Google (Synthèse, ${nom}) : ` + JSON.stringify(ji));
           const L = colL(a);
           await write([{ range: `'${syn.title}'!${L}4`, values: [[nom]] }, ...lignes.map(([row, y]) => ({ range: `'${syn.title}'!${L}${row}`, values: [[`='${y}'!${colL(COL0 + hds[y].findIndex((x, j) => j < hds[y].length - 1 && norm(x) === norm(nom)))}${L1 - 2}`]] }))]);
@@ -143,28 +153,28 @@ Deno.serve(async (req) => {
     // Mise en page choisie par défaut (modifiable ensuite) : A-F = totaux (campagne, qté prévue/produite/vendue, CA prévu/réalisé),
     // puis une colonne par canal (ajoutée automatiquement par alignerCanaux) pointant vers le total de ce canal dans l'onglet de l'année.
     const majSynthese = async () => {
-      const rm = await (await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
+      const rm = await (await gfetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
       const tt = (rm.sheets ?? []).map((t: any) => t.properties);
       const annees = tt.filter((t: any) => /^\d{4}$/.test(t.title)).map((t: any) => t.title).sort();
       if (!annees.length) return;
-      const rg = await fetch(`${base}/values:batchGet?` + annees.map((y: string) => `ranges=${encodeURIComponent(`'${y}'!F${L1 - 1}:AZ${L1 - 1}`)}`).join("&"), { headers: gh });
+      const rg = await gfetch(`${base}/values:batchGet?` + annees.map((y: string) => `ranges=${encodeURIComponent(`'${y}'!F${L1 - 1}:AZ${L1 - 1}`)}`).join("&"), { headers: gh });
       const jg = await rg.json(); if (!rg.ok) throw new Error("Google (en-têtes Synthèse) : " + JSON.stringify(jg));
       const totCol: Record<string, string> = {};
       annees.forEach((y: string, i: number) => { totCol[y] = colL(COL0 + canauxDe(jg.valueRanges[i].values?.[0], y).length); });
       let syn = tt.find((t: any) => norm(t.title) === "synthese");
       if (!syn) {
-        const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: "Synthèse", gridProperties: { frozenRowCount: 4, frozenColumnCount: 1 } } } }] }) });
+        const r = await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: "Synthèse", gridProperties: { frozenRowCount: 4, frozenColumnCount: 1 } } } }] }) });
         const j = await r.json(); if (!r.ok) throw new Error("Google (Synthèse) : " + JSON.stringify(j));
         syn = j.replies[0].addSheet.properties;
       }
-      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: ["'Synthèse'!A1:F60"] }) });
-      await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
+      await gfetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: ["'Synthèse'!A1:F60"] }) });
+      await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
         { repeatCell: { range: { sheetId: syn.sheetId, startRowIndex: 3, endRowIndex: 4, startColumnIndex: 0, endColumnIndex: 6 }, cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } }, backgroundColor: { red: 0.18, green: 0.42, blue: 0.24 }, wrapStrategy: "WRAP" } }, fields: "userEnteredFormat(textFormat,backgroundColor,wrapStrategy)" } },
         { repeatCell: { range: { sheetId: syn.sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true, fontSize: 14 } } }, fields: "userEnteredFormat.textFormat" } },
         { repeatCell: { range: { sheetId: syn.sheetId, startRowIndex: 4, endRowIndex: 60, startColumnIndex: 4, endColumnIndex: 6 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "#,##0.00 €" } } }, fields: "userEnteredFormat.numberFormat" } },
         { updateDimensionProperties: { range: { sheetId: syn.sheetId, dimension: "COLUMNS", startIndex: 0, endIndex: 6 }, properties: { pixelSize: 130 }, fields: "pixelSize" } },
       ] }) });
-      await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
+      await gfetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
         { range: "'Synthèse'!A1", values: [["Synthèse de toutes les campagnes"]] },
         { range: "'Synthèse'!A2", values: [["Une ligne par campagne, calculée automatiquement depuis l'onglet de chaque année. Les colonnes à droite (ajoutées automatiquement) détaillent les quantités vendues par canal. Ne rien saisir ici."]] },
         { range: "'Synthèse'!A4:F4", values: [["Campagne", "Qté prévue totale", "Qté produite totale", "Qté vendue totale", "CA prévu (€)", "CA réalisé (€)"]] },
@@ -176,15 +186,15 @@ Deno.serve(async (req) => {
     // Les lignes suivent exactement celles de l'onglet de l'année (mêmes numéros de ligne). Onglet « Synthèse CA » : une ligne par année.
     const ecrireCA = async (y: string, hd: string[], ids: unknown[][], index: Record<string, number>, agg: Record<string, any>) => {
       const nom = `CA ${y}`, nc = hd.length, last = colL(6 + nc - 1);
-      const rm = await (await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
+      const rm = await (await gfetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
       let tab = (rm.sheets ?? []).map((t: any) => t.properties).find((t: any) => t.title === nom);
       if (!tab) {
-        const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: nom, gridProperties: { frozenRowCount: 6, frozenColumnCount: 2 } } } }] }) });
+        const r = await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: nom, gridProperties: { frozenRowCount: 6, frozenColumnCount: 2 } } } }] }) });
         const j = await r.json(); if (!r.ok) throw new Error("Google (onglet " + nom + ") : " + JSON.stringify(j));
         tab = j.replies[0].addSheet.properties;
       }
       const sid = tab.sheetId;
-      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:${last}${L2}`] }) });
+      await gfetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:${last}${L2}`] }) });
       const rows: unknown[][] = Array.from({ length: L2 - L1 + 1 }, () => Array(6 + nc).fill(""));
       const rev: Record<number, string> = {}; for (const [k, i] of Object.entries(index)) rev[i] = k;
       for (let i = 0; i < rows.length; i++) {
@@ -200,7 +210,7 @@ Deno.serve(async (req) => {
       const tot = ["TOTAL", "", "", "", ...Array.from({ length: 2 + nc }, (_, j) => { const c = colL(4 + j); return `=SUM(${c}${L1}:${c}${L2})`; })];
       const head = ["Espèce", "Variété", "Catégorie", "Prix unitaire (€)", "CA prévu (€)", "CA réalisé (€)", ...hd.map((h) => "CA " + h + " (€)")];
       const eur = (c0: number, c1: number) => ({ repeatCell: { range: { sheetId: sid, startRowIndex: 4, endRowIndex: L2, startColumnIndex: c0, endColumnIndex: c1 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "#,##0.00 €;-#,##0.00 €;;@" } } }, fields: "userEnteredFormat.numberFormat" } });
-      await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
+      await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
         eur(3, 6 + nc),
         { repeatCell: { range: { sheetId: sid, startRowIndex: 5, endRowIndex: 6, startColumnIndex: 0, endColumnIndex: 6 + nc }, cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } }, backgroundColor: { red: 0.18, green: 0.42, blue: 0.24 }, wrapStrategy: "WRAP" } }, fields: "userEnteredFormat(textFormat,backgroundColor,wrapStrategy)" } },
         { repeatCell: { range: { sheetId: sid, startRowIndex: 4, endRowIndex: 5, startColumnIndex: 0, endColumnIndex: 6 + nc }, cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: "userEnteredFormat.textFormat.bold" } },
@@ -208,33 +218,33 @@ Deno.serve(async (req) => {
         { updateDimensionProperties: { range: { sheetId: sid, dimension: "COLUMNS", startIndex: 0, endIndex: 3 }, properties: { pixelSize: 150 }, fields: "pixelSize" } },
         { updateDimensionProperties: { range: { sheetId: sid, dimension: "COLUMNS", startIndex: 3, endIndex: 6 + nc }, properties: { pixelSize: 105 }, fields: "pixelSize" } },
       ] }) });
-      const rw = await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
+      const rw = await gfetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
         { range: `'${nom}'!A1`, values: [[`Chiffre d'affaires ${y}`]] },
         { range: `'${nom}'!A2`, values: [["Calculé automatiquement : prix du catalogue, CA prévu = Qté prévue × prix, CA réalisé = ventes réellement faites (caisse + retraits). Ne rien saisir ici : l'onglet est réécrit à chaque synchronisation."]] },
         { range: `'${nom}'!A5:${last}5`, values: [tot] }, { range: `'${nom}'!A6:${last}6`, values: [head] },
         { range: `'${nom}'!A${L1}:${last}${L2}`, values: rows }] }) });
       const jw = await rw.json(); if (!rw.ok) throw new Error(`Google (écriture ${nom}) : ` + JSON.stringify(jw));
       // Synthèse CA : une ligne par année ayant un onglet « CA AAAA »
-      const rt = await (await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
+      const rt = await (await gfetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
       const tt = (rt.sheets ?? []).map((t: any) => t.properties);
       const anneesCA = tt.map((t: any) => t.title).filter((t: string) => /^CA \d{4}$/.test(t)).sort();
       let syn = tt.find((t: any) => t.title === "Synthèse CA");
       if (!syn) {
-        const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: "Synthèse CA" } } }] }) });
+        const r = await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: "Synthèse CA" } } }] }) });
         const j = await r.json(); if (!r.ok) throw new Error("Google (Synthèse CA) : " + JSON.stringify(j));
         syn = j.replies[0].addSheet.properties;
       }
-      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: ["'Synthèse CA'!A1:D60"] }) });
-      await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
+      await gfetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: ["'Synthèse CA'!A1:D60"] }) });
+      await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
         { repeatCell: { range: { sheetId: syn.sheetId, startRowIndex: 3, endRowIndex: 60, startColumnIndex: 1, endColumnIndex: 4 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "#,##0.00 €;-#,##0.00 €;;@" } } }, fields: "userEnteredFormat.numberFormat" } },
         { repeatCell: { range: { sheetId: syn.sheetId, startRowIndex: 2, endRowIndex: 3, startColumnIndex: 0, endColumnIndex: 4 }, cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } }, backgroundColor: { red: 0.18, green: 0.42, blue: 0.24 } } }, fields: "userEnteredFormat(textFormat,backgroundColor)" } },
         { updateDimensionProperties: { range: { sheetId: syn.sheetId, dimension: "COLUMNS", startIndex: 0, endIndex: 4 }, properties: { pixelSize: 130 }, fields: "pixelSize" } },
       ] }) });
-      await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
+      await gfetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
         { range: "'Synthèse CA'!A1", values: [["Synthèse du chiffre d'affaires par campagne"]] },
         { range: "'Synthèse CA'!A3:D3", values: [["Campagne", "CA prévu (€)", "CA réalisé (€)", "Réalisé / prévu"]] },
         { range: `'Synthèse CA'!A4:D${3 + anneesCA.length}`, values: anneesCA.map((t: string) => [t.slice(3), `='${t}'!E5`, `='${t}'!F5`, `=IFERROR(C${4 + anneesCA.indexOf(t)}/B${4 + anneesCA.indexOf(t)})`]) }] }) });
-      await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ repeatCell: { range: { sheetId: syn.sheetId, startRowIndex: 3, endRowIndex: 60, startColumnIndex: 3, endColumnIndex: 4 }, cell: { userEnteredFormat: { numberFormat: { type: "PERCENT", pattern: "0%;-0%;;@" } } }, fields: "userEnteredFormat.numberFormat" } }] }) });
+      await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ repeatCell: { range: { sheetId: syn.sheetId, startRowIndex: 3, endRowIndex: 60, startColumnIndex: 3, endColumnIndex: 4 }, cell: { userEnteredFormat: { numberFormat: { type: "PERCENT", pattern: "0%;-0%;;@" } } }, fields: "userEnteredFormat.numberFormat" } }] }) });
     };
 
     // Onglet « Catalogue » (toujours à jour) et « Catalogue AAAA » (daté, une copie par campagne) : reflet du catalogue du site
@@ -243,17 +253,17 @@ Deno.serve(async (req) => {
     const ecrireCatalogue = async (nom: string, datee: boolean) => {
       const { data: ps, error } = await admin.from("produits").select("nom,variete,categorie,prix,stock,actif").order("categorie").order("nom").order("variete");
       if (error) throw new Error("Base (catalogue) : " + error.message);
-      const rm = await (await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
+      const rm = await (await gfetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
       let tab = (rm.sheets ?? []).map((t: any) => t.properties).find((t: any) => t.title === nom);
       const nouveau = !tab;
       if (!tab) {
-        const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: nom, gridProperties: { frozenRowCount: 3 } } } }] }) });
+        const r = await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: nom, gridProperties: { frozenRowCount: 3 } } } }] }) });
         const j = await r.json(); if (!r.ok) throw new Error(`Google (onglet ${nom}) : ` + JSON.stringify(j));
         tab = j.replies[0].addSheet.properties;
       }
       const sid = tab.sheetId, rows = (ps ?? []) as any[], fin = Math.max(rows.length + 3, 400);
-      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:F${fin}`] }) });
-      if (nouveau) await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
+      await gfetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:F${fin}`] }) });
+      if (nouveau) await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
         { repeatCell: { range: { sheetId: sid, startRowIndex: 2, endRowIndex: 3, startColumnIndex: 0, endColumnIndex: 6 }, cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } }, backgroundColor: { red: 0.18, green: 0.42, blue: 0.24 } } }, fields: "userEnteredFormat(textFormat,backgroundColor)" } },
         { repeatCell: { range: { sheetId: sid, startRowIndex: 3, endRowIndex: 1000, startColumnIndex: 3, endColumnIndex: 4 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "#,##0.00 €" } } }, fields: "userEnteredFormat.numberFormat" } },
         { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true, fontSize: 14 } } }, fields: "userEnteredFormat.textFormat" } },
@@ -263,7 +273,7 @@ Deno.serve(async (req) => {
       const note = datee
         ? `Catalogue de la campagne ${nom.replace("Catalogue ", "")}, mis à jour automatiquement tant que cette campagne est en cours (dernière màj le ${maj}). Une fois la campagne suivante commencée, cet onglet n'est plus touché : il garde la liste telle qu'elle était. Ne rien saisir ici.`
         : `Catalogue actuel du site, mis à jour automatiquement le ${maj}. Pour changer un prix ou un produit : espace lycée › Produits. Ne rien saisir ici.`;
-      const rw = await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "RAW", data: [
+      const rw = await gfetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "RAW", data: [
         { range: `'${nom}'!A1`, values: [[datee ? `Catalogue ${nom.replace("Catalogue ", "")} (lecture seule)` : "Catalogue du site (lecture seule)"]] },
         { range: `'${nom}'!A2`, values: [[note]] },
         { range: `'${nom}'!A3:F3`, values: [["Espèce", "Variété", "Catégorie", "Prix unitaire (€)", "Stock", "Visible sur le site"]] },
@@ -275,27 +285,27 @@ Deno.serve(async (req) => {
     // Onglet « Débouchés AAAA » : un tableau des débouchés (canaux) de la campagne : plants vendus, CA, parts, prix moyen. Formules sans virgule.
     const ecrireDebouches = async (y: string, hd: string[]) => {
       const nom = `Débouchés ${y}`, n = hd.length, fin = 4 + n;          // lignes 5 .. 4+n = un débouché par ligne (pas de total)
-      const rm = await (await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
+      const rm = await (await gfetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
       let tab = (rm.sheets ?? []).map((t: any) => t.properties).find((t: any) => t.title === nom);
       const nouveau = !tab;
       if (!tab) {
-        const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: nom } } }] }) });
+        const r = await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: nom } } }] }) });
         const j = await r.json(); if (!r.ok) throw new Error("Google (onglet " + nom + ") : " + JSON.stringify(j));
         tab = j.replies[0].addSheet.properties;
       }
       const sid = tab.sheetId;
-      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:F60`] }) });
-      if (nouveau) await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
+      await gfetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:F60`] }) });
+      if (nouveau) await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
         { repeatCell: { range: { sheetId: sid, startRowIndex: 3, endRowIndex: 4, startColumnIndex: 0, endColumnIndex: 3 }, cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } }, backgroundColor: { red: 0.18, green: 0.42, blue: 0.24 }, wrapStrategy: "WRAP" } }, fields: "userEnteredFormat(textFormat,backgroundColor,wrapStrategy)" } },
         { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true, fontSize: 14 } } }, fields: "userEnteredFormat.textFormat" } },
         { repeatCell: { range: { sheetId: sid, startRowIndex: 4, endRowIndex: 60, startColumnIndex: 2, endColumnIndex: 3 }, cell: { userEnteredFormat: { numberFormat: { type: "CURRENCY", pattern: "#,##0.00 €" } } }, fields: "userEnteredFormat.numberFormat" } },
         { updateDimensionProperties: { range: { sheetId: sid, dimension: "COLUMNS", startIndex: 0, endIndex: 1 }, properties: { pixelSize: 190 }, fields: "pixelSize" } },
         { updateDimensionProperties: { range: { sheetId: sid, dimension: "COLUMNS", startIndex: 1, endIndex: 3 }, properties: { pixelSize: 120 }, fields: "pixelSize" } },
       ] }) });
-      await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ repeatCell: { range: { sheetId: sid, startRowIndex: 4, endRowIndex: 60, startColumnIndex: 0, endColumnIndex: 6 }, cell: { userEnteredFormat: { textFormat: { bold: false } } }, fields: "userEnteredFormat.textFormat.bold" } }] }) });
+      await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ repeatCell: { range: { sheetId: sid, startRowIndex: 4, endRowIndex: 60, startColumnIndex: 0, endColumnIndex: 6 }, cell: { userEnteredFormat: { textFormat: { bold: false } } }, fields: "userEnteredFormat.textFormat.bold" } }] }) });
       const lignes = hd.map((c, j) => { const L = 5 + j;
         return [c, `='${y}'!${colL(COL0 + j)}5`, `='CA ${y}'!${colL(6 + j)}5`]; });
-      const rw = await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
+      const rw = await gfetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
         { range: `'${nom}'!A1`, values: [[`Débouchés de la campagne ${y}`]] },
         { range: `'${nom}'!A2`, values: [["Un débouché = un canal de vente créé sur le site (espace lycée › Canaux). Plants vendus et CA réalisé se mettent à jour automatiquement ; un nouveau canal apparaît ici tout seul."]] },
         { range: `'${nom}'!A4:C4`, values: [["Débouché", "Plants vendus", "CA réalisé (€)"]] },
@@ -308,19 +318,19 @@ Deno.serve(async (req) => {
       const { data, error } = await admin.rpc("bilan_questionnaire", { p_annee: Number(y), p_token: reg.valeur });
       if (error) throw new Error("Base (questionnaire) : " + error.message);
       const nom = `Questionnaire ${y}`;
-      const rm = await (await fetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
+      const rm = await (await gfetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh })).json();
       let tab = (rm.sheets ?? []).map((t: any) => t.properties).find((t: any) => t.title === nom);
       if (!tab) {
-        const r = await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: nom } } }] }) });
+        const r = await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: nom } } }] }) });
         const j = await r.json(); if (!r.ok) throw new Error("Google (onglet " + nom + ") : " + JSON.stringify(j));
         tab = j.replies[0].addSheet.properties;
-        await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
+        await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [
           { repeatCell: { range: { sheetId: tab.sheetId, startRowIndex: 3, endRowIndex: 4, startColumnIndex: 0, endColumnIndex: 4 }, cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } }, backgroundColor: { red: 0.18, green: 0.43, blue: 0.24 } } }, fields: "userEnteredFormat(textFormat,backgroundColor)" } },
           { repeatCell: { range: { sheetId: tab.sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true, fontSize: 14 } } }, fields: "userEnteredFormat.textFormat" } },
           { updateDimensionProperties: { range: { sheetId: tab.sheetId, dimension: "COLUMNS", startIndex: 0, endIndex: 2 }, properties: { pixelSize: 280 }, fields: "pixelSize" } },
         ] }) });
       }
-      await fetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:D500`] }) });
+      await gfetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:D500`] }) });
       const rows: (string | number)[][] = []; let derniere = "", total = 0;
       for (const r of (data ?? []) as any[]) {
         total = Math.max(total, Number(r.total) || 0);
@@ -328,13 +338,13 @@ Deno.serve(async (req) => {
         rows.push([q, r.reponse, Number(r.nb), Number(r.total) > 0 ? Math.round((1000 * Number(r.nb)) / Number(r.total)) / 1000 : 0]);
       }
       const fin = 4 + Math.max(rows.length, 1);
-      const rw = await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "RAW", data: [
+      const rw = await gfetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "RAW", data: [
         { range: `'${nom}'!A1`, values: [[`Questionnaire de la campagne ${y} — résultats anonymes`]] },
         { range: `'${nom}'!A2`, values: [["Nombre de réponses par question. Les questions se modifient sur le site (espace lycée › Questionnaire) ; aucune donnée personnelle n'est envoyée ici. Onglet réécrit à chaque synchronisation."]] },
         { range: `'${nom}'!A4:D4`, values: [["Question", "Réponse", "Nombre", "Part des réponses"]] },
         ...(rows.length ? [{ range: `'${nom}'!A5:D${fin}`, values: rows }] : []) ] }) });
       const jw = await rw.json(); if (!rw.ok) throw new Error(`Google (écriture ${nom}) : ` + JSON.stringify(jw));
-      await fetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ repeatCell: { range: { sheetId: tab.sheetId, startRowIndex: 4, endRowIndex: 500, startColumnIndex: 3, endColumnIndex: 4 }, cell: { userEnteredFormat: { numberFormat: { type: "PERCENT", pattern: "0.0%" } } }, fields: "userEnteredFormat.numberFormat" } }] }) });
+      await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ repeatCell: { range: { sheetId: tab.sheetId, startRowIndex: 4, endRowIndex: 500, startColumnIndex: 3, endColumnIndex: 4 }, cell: { userEnteredFormat: { numberFormat: { type: "PERCENT", pattern: "0.0%" } } }, fields: "userEnteredFormat.numberFormat" } }] }) });
       return rows.length;
     };
 
@@ -345,7 +355,7 @@ Deno.serve(async (req) => {
       // les onglets de la campagne sont créés dès le début (même sans données), pour qu'on les voie tout de suite
       const cree = await ensureTab(y);
       const nvCol = await alignerCanaux();
-      const rh = await fetch(`${base}/values/${encodeURIComponent(`'${y}'!F${L1 - 1}:AZ${L1 - 1}`)}`, { headers: gh });
+      const rh = await gfetch(`${base}/values/${encodeURIComponent(`'${y}'!F${L1 - 1}:AZ${L1 - 1}`)}`, { headers: gh });
       const jh = await rh.json(); if (!rh.ok) throw new Error(`Google (en-têtes ${y}) : ` + JSON.stringify(jh));
       const hd = canauxDe(jh.values?.[0], y), nc = hd.length, lastL = colL(COL0 + nc - 1);   // nc = canaux + « Autres canaux »
       const agg: Record<string, { espece: string; variete: string; categorie: string; prod: number; can: number[]; ca: number[]; prix: number | null }> = {};
@@ -357,7 +367,7 @@ Deno.serve(async (req) => {
         else { let i = hd.findIndex((c, j) => j < nc - 1 && norm(c) === norm(r.canal)); if (i < 0) i = nc - 1; o.can[i] += Number(r.qte); o.ca[i] += Number(r.ca ?? 0); }
       }
       const q = (rng: string) => `ranges=${encodeURIComponent(`'${y}'!${rng}`)}`;
-      const rg = await fetch(`${base}/values:batchGet?${q(`A${L1}:C${L2}`)}&${q(`E${L1}:${lastL}${L2}`)}`, { headers: gh });
+      const rg = await gfetch(`${base}/values:batchGet?${q(`A${L1}:C${L2}`)}&${q(`E${L1}:${lastL}${L2}`)}`, { headers: gh });
       const jg = await rg.json(); if (!rg.ok) throw new Error(`Google (lecture ${y}) : ` + JSON.stringify(jg));
       const pad = (rows: unknown[][] | undefined, w: number) => Array.from({ length: n }, (_, i) => Array.from({ length: w }, (_, j) => (rows?.[i]?.[j] ?? "")));
       const ids = pad(jg.valueRanges[0].values, 3), vals = pad(jg.valueRanges[1].values, nc + 1);
@@ -371,7 +381,7 @@ Deno.serve(async (req) => {
       }
       for (const [k, i] of Object.entries(index)) { if (agg[k]) ids[i][2] = agg[k].categorie; }   // la catégorie suit le site (renommage d'une catégorie)
       for (const [k, i] of Object.entries(index)) { const a = agg[k]; vals[i] = a ? [a.prod || "", ...a.can.map((x) => x || "")] : Array(nc + 1).fill(""); }
-      const rw = await fetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "RAW", data: [
+      const rw = await gfetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "RAW", data: [
         { range: `'${y}'!A${L1}:C${L2}`, values: ids }, { range: `'${y}'!E${L1}:${lastL}${L2}`, values: vals }] }) });
       const jw = await rw.json(); if (!rw.ok) throw new Error(`Google (écriture ${y}) : ` + JSON.stringify(jw));
       await ecrireCA(y, hd, ids, index, agg);
