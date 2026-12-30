@@ -712,7 +712,7 @@ async function comptes(box, keep) {
     { key: 'actif', label: 'Actif', type: 'select', get: (r) => (r.actif ? 'oui' : 'non'), render: (r) => h('input', { type: 'checkbox', checked: r.actif, disabled: r.id === me.id, onchange: async (e) => { const { error } = await sb.from('profiles').update({ actif: e.target.checked }).eq('id', r.id); if (error) alert(error.message); else r.actif = e.target.checked; } }) },
     { key: 'act', label: '', sort: false, filter: false, render: (r) => (!STUD.includes(r.role) && !estAdmin() && r.id !== me.id ? h('span', { class: 'mut' }, 'réservé à l\'admin') : h('span', { style: 'display:flex;gap:6px' }, h('button', { style: 'white-space:nowrap;flex-shrink:0', onclick: () => editCompte(r, emails[r.id]) }, 'Modifier'), h('button', { style: 'white-space:nowrap;flex-shrink:0', onclick: () => mdpCompte(r) }, 'Mot de passe'), r.id !== me.id && h('button', { class: 'bad', style: 'white-space:nowrap;flex-shrink:0', onclick: () => supprCompte(r) }, 'Supprimer'))) }];
   table = dataTable('comptes', cols, rows, {}, { sort: 'nom' });
-  box.replaceChildren(h('div', { class: 'panel' }, h('h2', {}, 'Créer des comptes en lot'), h('div', { class: 'bar' }, role), ta, h('div', { class: 'bar' }, h('button', { class: 'pri', onclick: go }, 'Créer les comptes')), res),
+  box.replaceChildren(h('details', { class: 'panel' }, h('summary', {}, h('b', {}, '+ Créer des comptes en lot')), h('div', { class: 'bar' }, role), ta, h('div', { class: 'bar' }, h('button', { class: 'pri', onclick: go }, 'Créer les comptes')), res),
     emailErr && h('p', { class: 'err' }, emailErr), barre, table);
 }
 // ---------- FIN DE CAMPAGNE (profs) ----------
