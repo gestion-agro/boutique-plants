@@ -346,7 +346,7 @@ async function produitsView(box) {
     if (error) return notif(error.message, 'err'); if (+d.stock > 0) must(await sb.rpc('ajuster_stock', { p_produit: data.id, p_delta: +d.stock, p_motif: 'stock initial' })); show(); } },
     h('div', { class: 'cols' },
       h('label', {}, 'Espèce (ex. Tomate)', h('input', { name: 'nom', required: true })), h('label', {}, 'Variété (ex. Cœur de bœuf)', h('input', { name: 'variete' })),
-      h('label', {}, 'Catégorie', fcat, h('small', { class: 'mut' }, 'Modifiable (renommer, ajouter, supprimer) dans « Catégories de produits » ci-dessous.')), fsec.lab,
+      h('label', {}, 'Catégorie', fcat, !estBtsa2() && h('small', { class: 'mut' }, 'Modifiable (renommer, ajouter, supprimer) dans « Catégories de produits » ci-dessous.')), fsec.lab,
       h('label', {}, 'Prix TTC €', h('input', { name: 'prix', type: 'number', step: '0.01', min: 0, required: true })),
       h('label', {}, 'Stock initial', h('input', { name: 'stock', type: 'number', min: 0, value: 0 })),
       h('label', {}, 'Photo (importer depuis l\'appareil)', h('input', { name: 'photo', type: 'file', accept: 'image/*' })),
