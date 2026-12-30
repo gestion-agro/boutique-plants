@@ -58,13 +58,17 @@ async function show() {
     return prepScreen(scratch, pend[0]).then(() => { if (monGen === showGen) corps.replaceChildren(...scratch.childNodes); })
       .catch((e) => { if (monGen === showGen) corps.replaceChildren(h('p', { class: 'err' }, e.message)); });
   }
-  let tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['produits', 'Produits'], ['stock', 'Stock'], ['creneaux', 'Retraits'], ['canaux', 'Canaux'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
+  // ordre pensé pour suivre les dépendances : un canal doit exister avant un retrait, un compte avant d'apparaître dans le suivi élèves
+  let tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['produits', 'Produits'], ['stock', 'Stock'], ['canaux', 'Canaux'], ['creneaux', 'Retraits'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
   if (estBtsa2()) tabs = [['produits', 'Mes produits'], ['stock', 'Stock'], ['mesventes', 'Mes ventes']];
   else {
-    tabs.splice(4, 0, ['questionnaire', 'Questionnaire']);                 // résultats pour tout le personnel, modification pour le catalogue
+    tabs.splice(6, 0, ['questionnaire', 'Questionnaire']);                 // résultats pour tout le personnel, modification pour le catalogue
     if (!estCatalogue()) tabs = tabs.filter((t) => t[0] !== 'canaux');   // les canaux ne sont gérés que par Bachelor, professeurs, administrateur
   }
-  if (estAdmin()) tabs.push(['comptes', 'Comptes'], ['structure', 'Structure'], ['campagne', 'Fin de campagne']);   // droits sensibles : administrateur seul
+  if (estAdmin()) {
+    tabs.splice(tabs.findIndex((t) => t[0] === 'suivi'), 0, ['comptes', 'Comptes']);   // les comptes avant le suivi des élèves qu'ils concernent
+    tabs.push(['structure', 'Structure'], ['campagne', 'Fin de campagne']);   // droits sensibles : administrateur seul
+  }
   if (estProf()) tabs.push(['journal', 'Journal']);
   if (!tabs.some((t) => t[0] === tab)) tab = tabs[0][0];
   const TEL = estAdmin() ? tabs.map((t) => t[0]) : estBtsa2() ? ['produits', 'stock', 'mesventes'] : ['commandes', 'stock', 'creneaux'];   // l'administrateur a tous les onglets sur téléphone   // onglets gardés sur téléphone ; les autres : ordinateur uniquement
