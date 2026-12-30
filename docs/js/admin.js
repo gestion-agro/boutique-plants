@@ -235,7 +235,7 @@ async function ventesCaisse(box) {
       h('button', { onclick: () => download('ventes_caisse.csv', toCSV(rows.map((r) => ({ date: r.created_at, eleve: r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : '', canal: r.canaux?.nom || '', paiement: PAYL[r.paiement], remise: r.remise, total: r.total, annulee: r.annulee ? 'oui' : '' })))) }, 'Exporter CSV'));
   }
   du.onchange = au.onchange = charge;
-  const lien = h('a', { href: '#', target: '_blank', rel: 'noopener', style: 'display:none;align-self:center' }, 'Ouvrir le Google Sheet');
+  const lien = h('a', { href: '#', target: '_blank', rel: 'noopener', style: 'display:none;align-self:flex-end;padding:9px 0' }, 'Ouvrir le Google Sheet');
   sb.functions.invoke('sync-sheet', { body: { action: 'url' } }).then(({ data }) => { if (data?.url) { lien.href = data.url; lien.style.display = ''; } }).catch(() => {});
   const sync = h('button', { onclick: async () => { sync.disabled = true; sync.textContent = 'Mise à jour…'; const { data, error } = await sb.functions.invoke('sync-sheet', { body: {} });
     sync.disabled = false; sync.textContent = 'Mettre à jour le Google Sheet';
