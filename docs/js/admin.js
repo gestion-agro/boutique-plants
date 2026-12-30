@@ -458,13 +458,13 @@ async function creneauxView(box) {
   const canaux = must(await sb.from('canaux').select('*').order('nom'));
   const rows = must(await sb.from('creneaux').select('id,date,heure_debut,heure_fin,libelle,capacite,actif,prive,canaux(nom)').order('date', { ascending: false }).limit(100));
   const f = h('form', { class: 'panel', onsubmit: async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f));
-    const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, libelle: d.libelle?.trim() || null, capacite: d.capacite ? +d.capacite : null, prive: !!d.prive, heure_debut: d.hd || null, heure_fin: d.hf || null }); if (error) alert(error.message); else show(); } },
+    const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, libelle: d.libelle?.trim() || null, capacite: d.capacite ? +d.capacite : null, prive: !!d.prive }); if (error) alert(error.message); else show(); } },
     h('h2', {}, 'Nouveau retrait'),
     h('p', { class: 'mut' }, 'Un retrait = une date (et éventuellement un créneau horaire) où les clients peuvent venir chercher et payer leur commande, pour un canal donné (onglet Canaux). C\u2019est ce que les clients choisissent au moment de commander sur la boutique.'),
     h('p', { class: 'mut' }, 'Une vente privée n\u2019apparaît pas dans la liste publique des retraits proposés sur la boutique : seules les personnes qui ont reçu le lien direct (bouton « Copier le lien ») peuvent le voir et commander, par exemple pour un CSE ou un événement réservé.'),
     !canaux.length && h('p', { class: 'err' }, 'Aucun canal de vente pour le moment : créez-en un d\u2019abord dans l\u2019onglet Canaux, sinon aucun retrait ne pourra être créé.'),
     h('div', { class: 'cols' }, h('label', {}, 'Canal', h('select', { name: 'canal' }, canaux.map((c) => h('option', { value: c.id }, c.nom)))),
-      h('label', {}, 'Date', h('input', { name: 'date', type: 'date', required: true })), h('label', {}, 'Heure de début (facultatif)', h('input', { name: 'hd', type: 'time' })), h('label', {}, 'Heure de fin (facultatif)', h('input', { name: 'hf', type: 'time' })), h('label', {}, 'Nom (facultatif, ex. CSE Dupont)', h('input', { name: 'libelle', maxlength: 60 })), h('label', { style: 'flex-direction:row;align-items:center;gap:8px' }, h('input', { name: 'prive', type: 'checkbox' }), 'Vente privée'), h('label', {}, 'Nb max de commandes (vide = illimité)', h('input', { name: 'capacite', type: 'number', min: 1 }))), h('button', { class: 'pri' }, 'Ajouter'));
+      h('label', {}, 'Date', h('input', { name: 'date', type: 'date', required: true })), h('label', {}, 'Nom (facultatif, ex. CSE Dupont)', h('input', { name: 'libelle', maxlength: 60 })), h('label', { style: 'flex-direction:row;align-items:center;gap:8px' }, h('input', { name: 'prive', type: 'checkbox' }), 'Vente privée'), h('label', {}, 'Nb max de commandes (vide = illimité)', h('input', { name: 'capacite', type: 'number', min: 1 }))), h('button', { class: 'pri' }, 'Ajouter'));
   const hres = (r) => r.heure_debut ? r.heure_debut.slice(0, 5) + (r.heure_fin ? '–' + r.heure_fin.slice(0, 5) : '') : '';
   const chk = (r) => h('input', { type: 'checkbox', checked: r.actif, 'aria-label': 'Visible sur la boutique', onchange: async (e) => { await sb.from('creneaux').update({ actif: e.target.checked }).eq('id', r.id); } });
   const btns = (r) => [r.prive && h('button', { onclick: () => lienPrive(r.id) }, 'Copier le lien'), estProf() && h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer ce retrait ?')) return; const { error } = await sb.rpc('supprimer_retrait', { p_id: r.id }); if (error) alert(error.message); else show(); } }, 'Suppr.')];
@@ -495,12 +495,8 @@ async function canauxView(box) {
     h('p', { class: 'mut' }, 'Un canal = un lieu ou un type de vente (marché, magasin partenaire, comité d\'entreprise…). Il devient disponible pour créer des retraits et à la caisse.'),
     h('label', {}, 'Nom du canal', h('input', { name: 'nom', required: true, maxlength: 60, placeholder: 'ex. Marché de Romans' })), msg, h('button', { class: 'pri' }, 'Ajouter'));
   const ligne = (c) => h('tr', {}, h('td', {}, c.nom), h('td', {},
-    h('button', { onclick: async () => { const n = prompt('Nouveau nom du canal :', c.nom); if (!n || !n.trim() || n.trim() === c.nom) return;
-      const { error } = await sb.from('canaux').update({ nom: n.trim() }).eq('id', c.id); if (error) { notif(error.message); return; } notif('Canal renommé'); show(); } }, 'Renommer'),
-    h('button', { class: 'bad', onclick: async () => { if (!confirm(`Supprimer le canal « ${c.nom} » ?`)) return;
-      const { error } = await sb.from('canaux').delete().eq('id', c.id);
-      if (error) { notif(error.code === '23503' ? 'Impossible : ce canal est déjà utilisé par des retraits ou des ventes. Renommez-le plutôt.' : error.message); return; }
-      notif('Canal supprimé'); show(); } }, 'Supprimer')));
+    h('button', { onclick: () => renommerCanal(c) }, 'Renommer'),
+    h('button', { class: 'bad', onclick: () => supprimerCanal(c) }, 'Supprimer')));
   box.replaceChildren(f,
     rows.length ? h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Canal', ''].map((x) => h('th', {}, x))), rows.map(ligne)))
       : h('p', { class: 'mut' }, 'Aucun canal de vente pour le moment : ajoutez-en un ci-dessus (c\u2019est nécessaire avant de pouvoir créer un retrait, onglet Retraits).'),
@@ -540,12 +536,18 @@ async function clients(box) {
 // ---------- SUIVI ÉLÈVES ----------
 async function suivi(box) {
   const rows = must(await sb.from('vue_suivi_eleves').select('*').order('nom'));
-  const tbl = h('table', {});
   const voirSuppr = h('input', { type: 'checkbox' });
-  const maj = () => tbl.replaceChildren(h('tr', {}, ['Nom', 'Actif', 'Commandes validées', 'Commandes préparées', 'CA validé', 'Mouvements de stock'].map((x) => h('th', {}, x))),
-    ...rows.filter((r) => voirSuppr.checked || !r.supprime).map((r) => h('tr', {}, h('td', {}, `${r.prenom} ${r.nom}` + (r.supprime ? ' (compte supprimé)' : '')), h('td', {}, r.actif ? 'oui' : 'non'), h('td', {}, r.commandes_validees), h('td', {}, r.commandes_preparees), h('td', {}, eur(r.ca_valide)), h('td', {}, r.mouvements_stock))));
+  const cols = [
+    { key: 'nom', label: 'Nom', get: (r) => `${r.prenom} ${r.nom}` + (r.supprime ? ' (compte supprimé)' : '') },
+    { key: 'actif', label: 'Actif', type: 'select', get: (r) => (r.actif ? 'oui' : 'non') },
+    { key: 'commandes_validees', label: 'Commandes validées', type: 'num' },
+    { key: 'commandes_preparees', label: 'Commandes préparées', type: 'num' },
+    { key: 'ca_valide', label: 'CA validé', type: 'num', render: (r) => eur(r.ca_valide) },
+    { key: 'mouvements_stock', label: 'Mouvements de stock', type: 'num' }];
+  const zone = h('div');   // table via dataTable() : en-tête qui reste visible au défilement, comme les autres tableaux
+  const maj = () => zone.replaceChildren(dataTable('suivi', cols, rows.filter((r) => voirSuppr.checked || !r.supprime)));
   voirSuppr.addEventListener('change', maj); maj();
-  box.replaceChildren(rows.some((r) => r.supprime) ? h('label', { style: 'flex-direction:row;align-items:center;gap:8px;margin-bottom:14px' }, voirSuppr, 'Afficher aussi les comptes supprimés') : '', h('div', { class: 'scroll' }, tbl));
+  box.replaceChildren(rows.some((r) => r.supprime) ? h('label', { style: 'flex-direction:row;align-items:center;gap:8px;margin-bottom:14px' }, voirSuppr, 'Afficher aussi les comptes supprimés') : '', zone);
 }
 
 // ---------- COMPTES (profs) ----------
@@ -597,6 +599,22 @@ function renommerSecteur(s) {
       const { error } = await sb.from('secteurs').update({ nom: n }).eq('id', s.id);
       if (error) { msg.textContent = error.code === '23505' ? 'Ce secteur existe déjà dans cette catégorie.' : error.message; e.target.disabled = false; return; }
       noter('Secteur renommé', s.nom, '→ ' + n); close(); show(); } }, 'Enregistrer'));
+}
+function renommerCanal(c) {
+  const nom = h('input', { value: c.nom, required: true, maxlength: 60 }), msg = h('p', { class: 'err' });
+  dialogue(`Renommer le canal « ${c.nom} »`, h('div', {}, h('label', {}, 'Nom du canal', nom), msg),
+    (close) => h('button', { class: 'pri', onclick: async (e) => { const n = nom.value.trim(); msg.textContent = '';
+      if (!n || n === c.nom) { close(); return; } e.target.disabled = true;
+      const { error } = await sb.from('canaux').update({ nom: n }).eq('id', c.id);
+      if (error) { msg.textContent = error.code === '23505' ? 'Ce canal existe déjà.' : error.message; e.target.disabled = false; return; }
+      notif('Canal renommé'); close(); show(); } }, 'Enregistrer'));
+}
+function supprimerCanal(c) {
+  dialogue(`Supprimer le canal « ${c.nom} » ?`, h('p', { class: 'mut' }, 'Cette action est irréversible.'),
+    (close) => h('button', { class: 'bad', onclick: async (e) => { e.target.disabled = true;
+      const { error } = await sb.from('canaux').delete().eq('id', c.id);
+      if (error) { notif(error.code === '23503' ? 'Impossible : ce canal est déjà utilisé par des retraits ou des ventes. Renommez-le plutôt.' : error.message); e.target.disabled = false; return; }
+      notif('Canal supprimé'); close(); show(); } }, 'Supprimer'));
 }
 function mdpMasse(ids, rows, emails, deselectionner) {
   if (!confirm(`Générer un nouveau mot de passe aléatoire pour ${ids.length} compte(s) ?\n\nLes mots de passe actuels cesseront de fonctionner immédiatement.`)) return;
