@@ -239,7 +239,7 @@ async function ventesCaisse(box) {
     sync.disabled = false; sync.textContent = 'Mettre à jour le Google Sheet';
     if (error) { const msg = error.context ? await error.context.text().catch(() => error.message) : error.message; dialogue('Échec de la mise à jour', h('p', { class: 'err' }, msg), () => ''); return; }
     const lignes = Object.entries(data.annees || {}).map(([cle, v]) => h('p', {}, h('b', {}, cle), ' : ', v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k} ${x}`).join(', ') : String(v)));
-    dialogue('Google Sheet mis à jour', h('div', {}, lignes.length ? lignes : h('p', { class: 'mut' }, 'Aucun détail.')), () => ''); } }, 'Mettre à jour le Google Sheet');
+    dialogue('Google Sheet mis à jour', h('div', {}, lignes.length ? lignes : h('p', { class: 'mut' }, 'Aucun détail.'), data.url && h('p', {}, h('a', { href: data.url, target: '_blank', rel: 'noopener' }, 'Ouvrir le Google Sheet'))), () => ''); } }, 'Mettre à jour le Google Sheet');
   box.replaceChildren(h('div', { class: 'bar', style: 'align-items:flex-end' }, h('label', {}, 'Du', du), h('label', {}, 'Au', au), sync), out); await charge();
 }
 

@@ -320,6 +320,6 @@ Deno.serve(async (req) => {
       out[y] = { produitsAvecDonnees: Object.keys(agg).length, reponsesQuestionnaire: nq, produitsAjoutes: ajoutes, ...(cree ? { ongletCree: true } : {}), ...(nvCol ? { colonnesCanauxAjoutees: nvCol } : {}) };
     }
     out.catalogue = { produits: await ecrireCatalogue() };
-    return json({ ok: true, annees: out });
+    return json({ ok: true, annees: out, url: `https://docs.google.com/spreadsheets/d/${sheetId}/edit` });
   } catch (e) { return json({ error: String((e as Error).message ?? e) }, 500); }
 });
