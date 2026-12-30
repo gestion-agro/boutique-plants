@@ -238,7 +238,9 @@ Deno.serve(async (req) => {
         tab = j.replies[0].addSheet.properties;
       }
       const sid = tab.sheetId;
-      await gfetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:${last}${L2}`] }) });
+      // efface jusqu'à AZ (pas seulement jusqu'à la largeur actuelle) : si le nombre de canaux a diminué depuis la
+      // dernière synchronisation, les anciennes colonnes au-delà de « last » ne doivent pas garder leurs valeurs figées.
+      await gfetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${nom}'!A1:AZ${L2}`] }) });
       const rows: unknown[][] = Array.from({ length: L2 - L1 + 1 }, () => Array(6 + nc).fill(""));
       const rev: Record<number, string> = {}; for (const [k, i] of Object.entries(index)) rev[i] = k;
       for (let i = 0; i < rows.length; i++) {
@@ -401,7 +403,11 @@ Deno.serve(async (req) => {
       const nvCol = await alignerCanaux();
       const rh = await gfetch(`${base}/values/${encodeURIComponent(`'${y}'!F${L1 - 1}:AZ${L1 - 1}`)}`, { headers: gh });
       const jh = await rh.json(); if (!rh.ok) throw new Error(`Google (en-têtes ${y}) : ` + JSON.stringify(jh));
-      const hd = canauxDe(jh.values?.[0], y), nc = hd.length, lastL = colL(COL0 + nc - 1);   // nc = canaux + « Autres canaux »
+      const hd = canauxDe(jh.values?.[0], y), nc = hd.length, lastL = colL(COL0 + nc - 1), totL = colL(COL0 + nc);   // nc = canaux + « Autres canaux »
+      // sécurité : efface tout ce qui traîne après la colonne « Qté vendue (total) » — une ancienne colonne de canal
+      // supprimé du site, ou une colonne déplacée/supprimée à la main dans le Sheet — pour ne jamais laisser de
+      // données obsolètes et désalignées (ex. un ancien total figé dans une colonne qui n'est plus la bonne).
+      await gfetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${y}'!${colL(COL0 + nc + 1)}5:AZ${L2}`] }) });
       const agg: Record<string, { espece: string; variete: string; categorie: string; prod: number; can: number[]; ca: number[]; prix: number | null }> = {};
       for (const r of (data ?? []) as any[]) {
         const k = r.produit_id;   // identifiant stable : ne change pas si le produit est renommé (évite les lignes en double)
