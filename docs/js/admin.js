@@ -291,7 +291,7 @@ function dataTable(id, cols, rows, defaults = {}, triDefaut = null) {
       return String(v ?? '').toLowerCase().includes(f); }));
     const c = cols.find((x) => x.key === st.sort);
     if (c) l = [...l].sort((a, b) => { const x = val(c, a), y = val(c, b); return (c.type === 'num' ? Number(x) - Number(y) : String(x ?? '').localeCompare(String(y ?? ''), 'fr', { numeric: true, sensitivity: 'base' })) * st.dir; });
-    info.textContent = `${l.length} ligne(s) sur ${rows.length}` + (Object.values(st.f).some((v) => String(v || '').trim()) ? ' (filtres actifs)' : '');
+    info.textContent = `${l.length} ligne(s) affichée(s) sur ${rows.length} au total` + (Object.values(st.f).some((v) => String(v || '').trim()) ? ' (filtres actifs)' : '');
     tb.replaceChildren(...l.map((r) => h('tr', {}, cols.map((k) => h('td', { class: [k.type === 'num' && 'num', k.center && 'center'].filter(Boolean).join(' ') }, k.render ? k.render(r) : val(k, r) ?? '')))));
   };
   const mark = () => { for (const k in arrows) arrows[k].textContent = st.sort === k ? (st.dir > 0 ? '▲' : '▼') : ''; };
