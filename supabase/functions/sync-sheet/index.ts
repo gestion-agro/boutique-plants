@@ -9,6 +9,10 @@ const COL0 = 5;                                                                 
 const L1 = 7, L2 = 260;                                                              // lignes de données de chaque onglet
 const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const b64url = (b: ArrayBuffer | string) => btoa(typeof b === "string" ? b : String.fromCharCode(...new Uint8Array(b))).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+// Seules ces personnes peuvent modifier le Google Sheet ; tout le monde d'autre (élève avec le lien de partage, etc.) le voit en lecture
+// seule, SAUF la colonne « Qté prévue » des onglets d'année (D7:D260), que les BTSA 1 doivent pouvoir remplir à la main.
+const EDITEURS = ["vente-pm@glossy-champion-426109-j2.iam.gserviceaccount.com", "sophie.bossy@terre-horizon.fr", "clement.thieuleux@gmail.com"];
+const DESC_PROTECTION = "Verrouillage automatique (sync-sheet) : ne pas supprimer, recréé à chaque synchronisation";
 // Une synchronisation fait des dizaines d'appels à l'API Google Sheets d'affilée : en cas de quota dépassé (429) ou
 // d'indisponibilité passagère (503), Google demande de réessayer après un court délai plutôt que d'abandonner tout de suite.
 // Sans ce filet, un seul appel raté au mauvais moment pouvait laisser un onglet à moitié écrit (ex. en-têtes manquants)
@@ -67,16 +71,36 @@ Deno.serve(async (req) => {
       const rm = await gfetch(`${base}?fields=sheets.properties(sheetId,title)`, { headers: gh });
       const jm = await rm.json(); if (!rm.ok) throw new Error("Google (onglets) : " + JSON.stringify(jm));
       const tabs = jm.sheets.map((t: any) => t.properties);
-      if (tabs.some((t: any) => t.title === y)) return false;
+      let tab = tabs.find((t: any) => t.title === y);
+      if (tab) {
+        // l'onglet existe déjà : s'il a bien ses en-têtes ET rien d'étranger dans la zone titre (ex. l'en-tête d'un autre
+        // genre d'onglet collé là par un vieux bug), rien à faire. Sinon — onglet laissé à moitié construit par une
+        // synchronisation interrompue, ou avec un reste d'un autre contenu — on (re)construit tout ci-dessous, sans jamais
+        // toucher aux lignes de données (D7:D260 « Qté prévue » comprise).
+        const rh = await gfetch(`${base}/values/${encodeURIComponent(`'${y}'!A3:AZ${L1 - 1}`)}`, { headers: gh });
+        const jh = await rh.json(); if (!rh.ok) throw new Error(`Google (en-têtes ${y}) : ` + JSON.stringify(jh));
+        const vals = (jh.values ?? []) as unknown[][];
+        const ligne3 = vals[0] ?? [], ligneEntetes = vals[(L1 - 1) - 3] ?? [];
+        const entetesOk = ligneEntetes.map(String).some((x) => norm(x) === "qte vendue (total)");
+        const ligne3Vide = !ligne3.some((x) => String(x ?? "").trim() !== "");
+        if (entetesOk && ligne3Vide) return false;
+      }
       const { data: cs } = await admin.from("canaux").select("nom").order("nom");
       const hd = [...(cs ?? []).map((c: any) => String(c.nom).trim()).filter((v: string) => v), AUTRES];
       const lastL = colL(COL0 + hd.length - 1), totL = colL(COL0 + hd.length);
-      const r = await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: y, index: 0, gridProperties: { frozenRowCount: L1 - 1, frozenColumnCount: 3 } } } }] }) });
-      const j = await r.json(); if (!r.ok) throw new Error("Google (création onglet " + y + ") : " + JSON.stringify(j));
-      const sid = j.replies[0].addSheet.properties.sheetId;
+      let sid: number;
+      if (!tab) {
+        const r = await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addSheet: { properties: { title: y, index: 0, gridProperties: { frozenRowCount: L1 - 1, frozenColumnCount: 3 } } } }] }) });
+        const j = await r.json(); if (!r.ok) throw new Error("Google (création onglet " + y + ") : " + JSON.stringify(j));
+        sid = j.replies[0].addSheet.properties.sheetId;
+      } else sid = tab.sheetId;
       const head = ["Espèce", "Variété", "Catégorie", "Qté prévue", "Qté produite", ...hd, COL_TOTAL];
       const tot = ["TOTAL", "", "", `=SUM(D${L1}:D${L2})`, `=SUM(E${L1}:E${L2})`, ...hd.map((_: string, i: number) => `=SUM(${colL(COL0 + i)}${L1}:${colL(COL0 + i)}${L2})`), `=SUM(${totL}${L1}:${totL}${L2})`];
       const totLignes = Array.from({ length: n }, (_, i) => [`=SUM(F${L1 + i}:${lastL}${L1 + i})`]);
+      // efface d'abord toute la zone titre/description/total/en-têtes (lignes 1 à 6) : un onglet réparé peut garder un reste
+      // de contenu d'un autre genre d'onglet (ex. collé là par l'ancien bug) au-delà des cellules qu'on réécrit ci-dessous.
+      // Les lignes de données (7+, dont la « Qté prévue » déjà saisie) ne sont jamais touchées.
+      await gfetch(`${base}/values:batchClear`, { method: "POST", headers: gh, body: JSON.stringify({ ranges: [`'${y}'!A1:AZ6`] }) });
       const rv = await gfetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "USER_ENTERED", data: [
         { range: `'${y}'!A1`, values: [[`Suivi de la campagne ${y}`]] },
         { range: `'${y}'!A2`, values: [["« Qté prévue » : à remplir par les BTSA 1 lors du choix des plants (quantité qu'ils comptent produire). Le reste (Qté produite, ventes par canal, total) se met à jour automatiquement depuis le site. Une ligne par produit, ajoutée automatiquement au fur et à mesure des productions enregistrées."]] },
@@ -148,6 +172,26 @@ Deno.serve(async (req) => {
       return ajoutes;
     };
 
+    // Verrouille chaque onglet (nouveau ou déjà existant) pour qu'il ne soit modifiable que par EDITEURS — sauf la colonne
+    // « Qté prévue » des onglets d'année, laissée ouverte à tous ceux qui ont accès en modification au classeur (les BTSA 1).
+    // Idempotent : repère ses propres protections via leur description pour ne jamais les recréer en double à chaque synchro,
+    // et ne touche donc pas à une protection posée manuellement par ailleurs. S'applique tout seul à un onglet créé en cours
+    // de campagne suivante, sans rien à refaire à la main chaque année.
+    const protegerTout = async () => {
+      const rm = await gfetch(`${base}?fields=sheets(properties(sheetId,title),protectedRanges(description))`, { headers: gh });
+      const jm = await rm.json(); if (!rm.ok) throw new Error("Google (protections, lecture) : " + JSON.stringify(jm));
+      let n2 = 0;
+      for (const s of jm.sheets ?? []) {
+        const sid = s.properties.sheetId, titre = s.properties.title;
+        if ((s.protectedRanges ?? []).some((p: any) => p.description === DESC_PROTECTION)) continue;
+        const protectedRange: Record<string, unknown> = { range: { sheetId: sid }, description: DESC_PROTECTION, editors: { users: EDITEURS } };
+        if (/^\d{4}$/.test(titre)) protectedRange.unprotectedRanges = [{ sheetId: sid, startRowIndex: L1 - 1, endRowIndex: L2, startColumnIndex: 3, endColumnIndex: 4 }];
+        const r = await gfetch(`${base}:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ requests: [{ addProtectedRange: { protectedRange } }] }) });
+        const j = await r.json(); if (!r.ok) throw new Error(`Google (protection ${titre}) : ` + JSON.stringify(j));
+        n2++;
+      }
+      return n2;
+    };
 
     // Onglet « Synthèse » : une ligne par campagne, calculée depuis l'onglet de chaque année ; recréé s'il a été supprimé.
     // Mise en page choisie par défaut (modifiable ensuite) : A-F = totaux (campagne, qté prévue/produite/vendue, CA prévu/réalisé),
@@ -360,7 +404,7 @@ Deno.serve(async (req) => {
       const hd = canauxDe(jh.values?.[0], y), nc = hd.length, lastL = colL(COL0 + nc - 1);   // nc = canaux + « Autres canaux »
       const agg: Record<string, { espece: string; variete: string; categorie: string; prod: number; can: number[]; ca: number[]; prix: number | null }> = {};
       for (const r of (data ?? []) as any[]) {
-        const k = norm(r.espece) + "|" + norm(r.variete);
+        const k = r.produit_id;   // identifiant stable : ne change pas si le produit est renommé (évite les lignes en double)
         const o = agg[k] ??= { espece: r.espece, variete: r.variete ?? "", categorie: r.categorie, prod: 0, can: Array(nc).fill(0), ca: Array(nc).fill(0), prix: null };
         if (r.prix != null) o.prix = Math.max(o.prix ?? 0, Number(r.prix));
         if (r.genre === "produite") o.prod += Number(r.qte);
@@ -371,15 +415,28 @@ Deno.serve(async (req) => {
       const jg = await rg.json(); if (!rg.ok) throw new Error(`Google (lecture ${y}) : ` + JSON.stringify(jg));
       const pad = (rows: unknown[][] | undefined, w: number) => Array.from({ length: n }, (_, i) => Array.from({ length: w }, (_, j) => (rows?.[i]?.[j] ?? "")));
       const ids = pad(jg.valueRanges[0].values, 3), vals = pad(jg.valueRanges[1].values, nc + 1);
-      const index: Record<string, number> = {};
-      ids.forEach((r, i) => { if (r[0] !== "") index[norm(r[0]) + "|" + norm(r[1])] = i; });
-      let libre = ids.findIndex((r) => r[0] === ""), ajoutes = 0;
-      for (const k of Object.keys(agg)) {
-        if (k in index || libre < 0) continue;
-        ids[libre] = [agg[k].espece, agg[k].variete, agg[k].categorie]; index[k] = libre; ajoutes++;
-        const d = libre; libre = ids.findIndex((r, i) => i > d && r[0] === "");
+      // correspondance ligne <-> produit, mémorisée en base (table sheet_lignes) : ne dépend plus du nom affiché dans le
+      // Sheet, donc renommer un produit met à jour sa ligne existante au lieu d'en créer une seconde en double.
+      const { data: liens } = await admin.from("sheet_lignes").select("produit_id,ligne").eq("annee", Number(y));
+      const index: Record<string, number> = {}, reliees = new Set<number>();
+      (liens ?? []).forEach((l: any) => { if (l.ligne >= 0 && l.ligne < n) { index[l.produit_id] = l.ligne; reliees.add(l.ligne); } });
+      // lignes pas encore reliées (créées avant cette version) : repérées une fois par leur nom actuel, puis reliées ci-dessous
+      const parNom: Record<string, number> = {};
+      ids.forEach((r, i) => { if (!reliees.has(i) && r[0] !== "") parNom[norm(r[0]) + "|" + norm(r[1])] = i; });
+      const prochaineLibre = (apres: number) => { let j = apres + 1; while (j < n && (ids[j][0] !== "" || reliees.has(j))) j++; return j < n ? j : -1; };
+      let libre = ids.findIndex((r, i) => r[0] === "" && !reliees.has(i)), ajoutes = 0;
+      const aLier: { produit_id: string; ligne: number }[] = [];
+      for (const [k, a] of Object.entries(agg)) {
+        if (k in index) continue;
+        let i = parNom[norm(a.espece) + "|" + norm(a.variete)];
+        if (i === undefined) { if (libre < 0) continue; i = libre; libre = prochaineLibre(i); ajoutes++; }
+        index[k] = i; reliees.add(i); aLier.push({ produit_id: k, ligne: i });
       }
-      for (const [k, i] of Object.entries(index)) { if (agg[k]) ids[i][2] = agg[k].categorie; }   // la catégorie suit le site (renommage d'une catégorie)
+      if (aLier.length) {
+        const { error: eLien } = await admin.from("sheet_lignes").upsert(aLier.map((x) => ({ annee: Number(y), ...x })));
+        if (eLien) throw new Error("Base (sheet_lignes) : " + eLien.message);
+      }
+      for (const [k, i] of Object.entries(index)) { const a = agg[k]; if (a) ids[i] = [a.espece, a.variete, a.categorie]; }   // nom/variété/catégorie suivent le site (renommage d'un produit ou d'une catégorie)
       for (const [k, i] of Object.entries(index)) { const a = agg[k]; vals[i] = a ? [a.prod || "", ...a.can.map((x) => x || "")] : Array(nc + 1).fill(""); }
       const rw = await gfetch(`${base}/values:batchUpdate`, { method: "POST", headers: gh, body: JSON.stringify({ valueInputOption: "RAW", data: [
         { range: `'${y}'!A${L1}:C${L2}`, values: ids }, { range: `'${y}'!E${L1}:${lastL}${L2}`, values: vals }] }) });
@@ -392,6 +449,7 @@ Deno.serve(async (req) => {
     out.catalogue = { produits: await ecrireCatalogue("Catalogue", false) };
     if (Number(campagne) > gel) out[`catalogue_${campagne}`] = { produits: await ecrireCatalogue(`Catalogue ${campagne}`, true) };
     try { await majSynthese(); } catch (e) { out.synthese = String((e as Error).message ?? e); }
+    try { const np = await protegerTout(); if (np) out.protections = `${np} onglet(s) verrouillé(s)`; } catch (e) { out.protections = String((e as Error).message ?? e); }
     return json({ ok: true, annees: out, url: `https://docs.google.com/spreadsheets/d/${sheetId}/edit` });
   } catch (e) { return json({ error: String((e as Error).message ?? e) }, 500); }
 });
