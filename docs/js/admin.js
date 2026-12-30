@@ -527,7 +527,7 @@ async function clients(box) {
   };
   const cols = [
     { key: 'nom', label: 'Nom', get: (c) => `${c.prenom} ${c.nom}` }, { key: 'email', label: 'E-mail' }, { key: 'tel', label: 'Tél', get: (c) => c.tel || '' },
-    { key: 'rep', label: 'Réponses au questionnaire', get: (c) => repTexte(c) },
+    { key: 'rep', label: 'Réponses au questionnaire', get: (c) => repTexte(c), render: (c) => repLignes(c) },
     { key: 'campagnes', label: 'Campagnes' }, { key: 'nb', label: 'Commandes', get: (c) => c.nb },
     estProf() && { key: 'act', label: '', sort: false, filter: false, render: (c) => h('button', { class: 'bad', onclick: () => effacer(c) }, 'Effacer') }].filter(Boolean);
   const sel = h('select', {}, h('option', { value: '' }, 'Toutes les campagnes'), ...annees.map((y) => h('option', { value: y }, 'Campagne ' + y + ' (sept. ' + (y - 1) + ' à août ' + y + ')')));
@@ -836,6 +836,9 @@ async function journalView(box) {
 // ---------- rôles, questionnaire, ventes des BTSA 2 ----------
 const ROLES_CHOIX = () => [['btsa1', 'BTSA 1'], ['btsa2', 'BTSA 2'], ['bachelor', 'Bachelor'], ['prof', 'Professeur'], ['admin', 'Administrateur']].filter(([v]) => estAdmin() || STUD.includes(v) || (v === 'prof' && estProf()));
 const repTexte = (c) => { const e = Object.entries(c.reponses || {}); if (e.length) return e.map(([k, v]) => `${k} : ${v}`).join(' · '); return [c.age ? 'Âge : ' + c.age : '', c.csp ? 'CSP : ' + c.csp : ''].filter(Boolean).join(' · '); };
+// une ligne par réponse (plus lisible dans le tableau Clients qu'un seul paragraphe séparé par des « · »)
+const repLignes = (c) => { const e = Object.entries(c.reponses || {}); const l = e.length ? e.map(([k, v]) => [k, v]) : [c.age && ['Âge', c.age], c.csp && ['CSP', c.csp]].filter(Boolean);
+  return l.length ? h('div', { class: 'repq' }, l.map(([k, v]) => h('div', {}, h('b', {}, k), ' : ', v))) : ''; };
 
 // secteurs (sous-catégories internes) + attribution aux BTSA 2 (Bachelor, professeurs, administrateurs)
 async function attribBloc(cats) {
