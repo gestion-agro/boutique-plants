@@ -711,6 +711,13 @@ async function comptes(box, keep) {
       h('button', { onclick: deselectionner }, 'Annuler'));
   };
   barre.style.display = 'none';
+  // Échap désélectionne tout (seulement tant qu'on reste sur cet écran : la vérification showGen retire l'écouteur
+  // tout seul dès qu'on change d'onglet, pas besoin de le faire à la main).
+  const gen = showGen, surEchap = (e) => {
+    if (gen !== showGen) return document.removeEventListener('keydown', surEchap);
+    if (e.key === 'Escape' && selection.size) deselectionner();
+  };
+  document.addEventListener('keydown', surEchap);
   let table = null;
   const toutCB = h('input', { type: 'checkbox', title: 'Tout sélectionner / tout désélectionner', onchange: (e) => {
     rows.forEach((r) => { if (r.id !== me.id) (e.target.checked ? selection.add(r.id) : selection.delete(r.id)); });
