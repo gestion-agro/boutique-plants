@@ -106,7 +106,7 @@ footer{color:var(--mut);font-size:.9rem}
 .hero{display:grid;grid-template-columns:1.25fr .75fr;gap:28px;align-items:center;padding:18px 4px 26px}
 /* logo officiel AB (agriculture biologique), sur fond blanc pour qu'il ressorte sur le vert */
 .bio-logo{height:30px;width:auto;flex:none;background:#fff;border-radius:6px;padding:3px 5px;box-shadow:0 1px 3px #0003}
-.bio-logo.corner{height:26px;padding:2px 4px;box-shadow:none}
+.bio-logo.corner{height:26px;padding:0;background:none;box-shadow:none}
 .header-right{display:flex;align-items:center;gap:14px}
 .bio-banner{display:flex;align-items:center;gap:10px;background:var(--ac2);color:var(--ac-d);font-weight:700;font-size:.95rem;padding:9px 16px;border-radius:10px;margin:0 0 14px;border:1px solid var(--bd)}
 .hero h2{font-size:clamp(1.9rem,5vw,3rem);line-height:1.08;margin:0 0 12px;max-width:16em}
