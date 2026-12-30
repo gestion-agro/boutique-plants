@@ -35,7 +35,9 @@ th,td{border-bottom:1px solid var(--bd);padding:8px 10px;text-align:left;font-si
 .scroll{overflow-x:auto}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}.tabs button{border-radius:99px}.tabs button.on{background:var(--ac);color:var(--on-ac,#fff);border-color:var(--ac)}
 .panel{background:var(--card);border:1px solid var(--bd);border-radius:var(--r);padding:16px;margin-bottom:16px;box-shadow:var(--sh)}
-.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}label{display:flex;flex-direction:column;gap:3px;font-size:.9rem;font-weight:600}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.cols3{display:grid;grid-template-columns:repeat(3,minmax(200px,1fr));gap:10px}
+label{display:flex;flex-direction:column;gap:3px;font-size:.9rem;font-weight:600}
 #cartbtn{position:fixed;right:16px;bottom:16px;box-shadow:0 6px 20px #0005;border-radius:99px;padding:13px 20px;background:var(--gold);color:#2b1f00;border-color:var(--gold);z-index:6}
 #cartbtn:hover:not(:disabled){background:#f2b94f}
 dialog{border:none;border-radius:20px;max-width:580px;width:calc(100% - 24px);background:var(--card);color:var(--ink);box-shadow:0 20px 60px #0006;padding:20px}
@@ -207,6 +209,7 @@ footer{border-top:1px solid var(--bd);margin-top:20px}
   .fold input:not([type=checkbox]),.fold select{width:100%;min-height:48px;font-size:1rem}
   .fold button[type=submit],.fold form>button,.fold .panel button{width:100%;min-height:52px;font-size:1.05rem}
   .rc-vis{display:flex;flex-direction:row;align-items:center;gap:12px;font-size:1.02rem;padding:6px 0}.rc-vis input{width:26px;height:26px;min-height:0}
+  .cols3{grid-template-columns:1fr}
 }
 
 /* Téléphone : un champ dont le texte fait moins de 16 px fait zoomer la page à la saisie (iPhone). On les passe à 16 px ; le zoom au pincement reste possible. */

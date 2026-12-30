@@ -710,7 +710,7 @@ async function comptes(box, keep) {
     { key: 'nom', label: 'Nom', get: (r) => `${r.prenom || ''} ${r.nom || ''}`.trim() }, { key: 'email', label: 'E-mail', get: (r) => emails[r.id] || '' },
     { key: 'role', label: 'Rôle', type: 'select', get: (r) => ROLE[r.role] || r.role },
     { key: 'actif', label: 'Actif', type: 'select', get: (r) => (r.actif ? 'oui' : 'non'), render: (r) => h('input', { type: 'checkbox', checked: r.actif, disabled: r.id === me.id, onchange: async (e) => { const { error } = await sb.from('profiles').update({ actif: e.target.checked }).eq('id', r.id); if (error) alert(error.message); else r.actif = e.target.checked; } }) },
-    { key: 'act', label: '', sort: false, filter: false, render: (r) => (!STUD.includes(r.role) && !estAdmin() && r.id !== me.id ? h('span', { class: 'mut' }, 'réservé à l\'admin') : h('span', {}, h('button', { onclick: () => editCompte(r, emails[r.id]) }, 'Modifier'), h('button', { onclick: () => mdpCompte(r) }, 'Mot de passe'), r.id !== me.id && h('button', { class: 'bad', onclick: () => supprCompte(r) }, 'Supprimer'))) }];
+    { key: 'act', label: '', sort: false, filter: false, render: (r) => (!STUD.includes(r.role) && !estAdmin() && r.id !== me.id ? h('span', { class: 'mut' }, 'réservé à l\'admin') : h('span', { style: 'display:flex;gap:6px;flex-wrap:nowrap' }, h('button', { onclick: () => editCompte(r, emails[r.id]) }, 'Modifier'), h('button', { onclick: () => mdpCompte(r) }, 'Mot de passe'), r.id !== me.id && h('button', { class: 'bad', onclick: () => supprCompte(r) }, 'Supprimer'))) }];
   table = dataTable('comptes', cols, rows, {}, { sort: 'nom' });
   box.replaceChildren(h('div', { class: 'panel' }, h('h2', {}, 'Créer des comptes en lot'), h('div', { class: 'bar' }, role), ta, h('div', { class: 'bar' }, h('button', { class: 'pri', onclick: go }, 'Créer les comptes')), res),
     emailErr && h('p', { class: 'err' }, emailErr), barre, table);
@@ -889,21 +889,22 @@ async function questionnaireView(box) {
     const lib = h('input', { value: q.libelle, maxlength: 120, 'aria-label': 'Question' }), typ = h('select', { 'aria-label': 'Type de réponse' }, TYPES.map(([v, l]) => h('option', { value: v, selected: q.type === v }, l)));
     const opt = h('textarea', { rows: 4, 'aria-label': 'Choix possibles' }, q.options || ''), ob = h('input', { type: 'checkbox', checked: q.obligatoire }), ac = h('input', { type: 'checkbox', checked: q.actif });
     const lopt = h('label', {}, '', opt), maj = () => { lopt.firstChild.textContent = 'Réponses possibles (une par ligne)'; lopt.style.display = typ.value !== 'choix' ? 'none' : 'flex'; }; typ.onchange = maj; maj();
-    return h('div', { class: 'panel' }, h('div', { class: 'cols' }, h('label', {}, 'Question', lib), h('label', {}, 'Type de réponse', typ), lopt),
-      h('div', { class: 'bar' }, h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ob, 'Obligatoire'), h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ac, 'Affichée sur le site'),
+    return h('div', { class: 'panel' }, h('div', { class: 'cols3' }, h('label', {}, 'Question', lib), h('label', {}, 'Type de réponse', typ), lopt),
+      h('div', { class: 'bar', style: 'align-items:center' }, h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ob, 'Obligatoire'), h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ac, 'Affichée sur le site'),
+        h('div', { class: 'bar', style: 'margin-left:auto;gap:14px;align-items:center' },
         h('button', { class: 'pri', onclick: async () => { if (lib.value.trim().length < 2) return notif('Question trop courte');
           const { error } = await sb.from('questions').update({ libelle: lib.value.trim(), type: typ.value, options: typ.value === 'choix' ? opt.value.trim() : (typ.value === 'nombre' ? (q.options || '') : ''), obligatoire: ob.checked, actif: ac.checked }).eq('id', q.id);
           if (error) return notif(error.message); noter('Questionnaire : question modifiée', lib.value.trim(), `${typ.value}${ob.checked ? ', obligatoire' : ''}${ac.checked ? '' : ', masquée'}`); notif('Question enregistrée'); show(); } }, 'Enregistrer'),
-        h('button', { onclick: () => bouger(i, -1), disabled: i === 0, 'aria-label': 'Monter' }, '↑'), h('button', { onclick: () => bouger(i, 1), disabled: i === qs.length - 1, 'aria-label': 'Descendre' }, '↓'),
+        h('span', { class: 'bar', style: 'gap:4px' }, h('button', { onclick: () => bouger(i, -1), disabled: i === 0, 'aria-label': 'Monter' }, '↑'), h('button', { onclick: () => bouger(i, 1), disabled: i === qs.length - 1, 'aria-label': 'Descendre' }, '↓')),
         h('button', { class: 'bad', onclick: async () => { if (!confirm(`Supprimer la question « ${q.libelle} » ? Les réponses déjà données restent enregistrées.`)) return;
-          const { error } = await sb.from('questions').delete().eq('id', q.id); if (error) return notif(error.message); noter('Questionnaire : question supprimée', q.libelle); show(); } }, 'Supprimer')));
+          const { error } = await sb.from('questions').delete().eq('id', q.id); if (error) return notif(error.message); noter('Questionnaire : question supprimée', q.libelle); show(); } }, 'Supprimer'))));
   };
   const nl = h('input', { name: 'libelle', required: true, maxlength: 120, placeholder: 'ex. Comment avez-vous connu la vente ?' }), nt = h('select', {}, TYPES.map(([v, l]) => h('option', { value: v }, l))), no = h('textarea', { rows: 3, placeholder: 'Une réponse par ligne' });
   const lnew = h('label', { style: 'display:none' }, 'Réponses possibles (une par ligne)', no); nt.onchange = () => { lnew.style.display = nt.value !== 'choix' ? 'none' : 'flex'; no.required = nt.value === 'choix'; };
   const add = h('form', { class: 'panel', onsubmit: async (e) => { e.preventDefault();
     const { error } = await sb.from('questions').insert({ libelle: nl.value.trim(), type: nt.value, options: nt.value === 'choix' ? no.value.trim() : '', ordre: qs.length + 1 });
     if (error) return notif(error.message); noter('Questionnaire : question ajoutée', nl.value.trim()); show(); } },
-    h('h2', { style: 'margin-top:0' }, 'Nouvelle question'), h('div', { class: 'cols' }, h('label', {}, 'Question', nl), h('label', {}, 'Type de réponse', nt), lnew), h('button', { class: 'pri' }, 'Ajouter la question'));
+    h('h2', { style: 'margin-top:0' }, 'Nouvelle question'), h('div', { class: 'cols3' }, h('label', {}, 'Question', nl), h('label', {}, 'Type de réponse', nt), lnew), h('button', { class: 'pri' }, 'Ajouter la question'));
   box.replaceChildren(res, h('h2', {}, 'Modifier le questionnaire'), h('p', { class: 'mut' }, 'Ces questions s\u2019affichent dans le panier de la boutique, sous les coordonnées du client. Les réponses restent liées à la commande ; le Google Sheet ne reçoit que des résultats anonymes, comptés par choix, par texte ou par nombre (onglet « Questionnaire »). Pensez à vérifier le texte de consentement (mentions légales) si vous ajoutez des questions sensibles.'),
     ...qs.map(carte), add);
 }
