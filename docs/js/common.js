@@ -8,7 +8,11 @@ function h(tag, attrs = {}, ...kids) {
     else if (v === true) e.setAttribute(k, '');
     else if (v !== false && v != null) e.setAttribute(k, v);
   }
-  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
+  const flat = kids.flat();
+  // un <label> dont le 1er enfant est un texte : on l'enveloppe dans un span pour pouvoir lui réserver
+  // une hauteur fixe en CSS (sinon, dans une grille, des libellés de 1 ou 2 lignes désalignent les champs)
+  if (tag === 'label' && typeof flat[0] === 'string') { const s = document.createElement('span'); s.className = 'lbltxt'; s.textContent = flat[0]; e.append(s); flat[0] = null; }
+  for (const c of flat) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
   return e;
 }
 const eur = (n) => Number(n).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });

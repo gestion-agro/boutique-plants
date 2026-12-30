@@ -40,6 +40,9 @@ th,td{border-bottom:1px solid var(--bd);padding:8px 10px;text-align:left;font-si
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
 .cols3{display:grid;grid-template-columns:repeat(3,minmax(200px,1fr));gap:10px}
 label{display:flex;flex-direction:column;gap:3px;font-size:.9rem;font-weight:600}
+/* dans une grille de formulaire, un libellé peut tenir sur 1 ou 2 lignes selon le texte : on lui réserve
+   toujours la même hauteur pour que tous les champs d'une même ligne démarrent à la même hauteur */
+.cols>label>.lbltxt,.cols3>label>.lbltxt{display:block;line-height:1.3;min-height:3.9em}
 #cartbtn{position:fixed;right:16px;bottom:16px;box-shadow:0 6px 20px #0005;border-radius:99px;padding:13px 20px;background:var(--gold);color:#2b1f00;border-color:var(--gold);z-index:6}
 #cartbtn:hover:not(:disabled){background:#f2b94f}
 dialog{border:none;border-radius:20px;max-width:580px;width:calc(100% - 24px);background:var(--card);color:var(--ink);box-shadow:0 20px 60px #0006;padding:20px}
