@@ -937,13 +937,26 @@ async function resultatsQuestionnaire() {
   const maintenant = new Date(), cur = maintenant.getFullYear() + (maintenant.getMonth() >= 8 ? 1 : 0);
   const sel = h('select', { 'aria-label': 'Campagne', onchange: () => charge() }, [cur, cur - 1, cur - 2].map((y) => h('option', { value: y }, 'Campagne ' + y)));
   const out = h('div'), charge = async () => {
-    const { data, error } = await sb.rpc('resultats_questionnaire', { p_annee: +sel.value });
+    const [{ data, error }, { data: libres, error: errL }] = await Promise.all([
+      sb.rpc('resultats_questionnaire', { p_annee: +sel.value }),
+      sb.rpc('reponses_libres', { p_annee: +sel.value }),
+    ]);
     if (error) { out.replaceChildren(h('p', { class: 'err' }, error.message + ' (migration 32 passée ?)')); return; }
     if (!data.length) { out.replaceChildren(h('p', { class: 'mut' }, 'Aucune réponse pour cette campagne.')); return; }
     const parQ = new Map(); for (const r of data) { if (!parQ.has(r.question)) parQ.set(r.question, []); parQ.get(r.question).push(r); }
-    out.replaceChildren(...[...parQ].map(([q, l]) => h('div', { class: 'panel' }, h('b', {}, q), h('table', {}, l.map((r) => { const pct = r.total ? Math.round((100 * r.nb) / r.total) : 0;
-      return h('tr', {}, h('td', {}, r.reponse), h('td', { style: 'width:55%' }, h('div', { style: `background:#2e6e3e;height:14px;border-radius:4px;width:${Math.max(pct, 1)}%`, role: 'img', 'aria-label': pct + ' %' })), h('td', {}, `${r.nb} (${pct} %)`)); })))));
+    const parQL = new Map(); for (const r of (libres || [])) { if (!parQL.has(r.question)) parQL.set(r.question, []); parQL.get(r.question).push(r.reponse); }
+    out.replaceChildren(...[...parQ].map(([q, l]) => {
+      // texte libre : une seule ligne agrégée côté bilan ("réponse libre : non détaillée") ; on affiche la vraie liste à côté (migration 37), sans nom de client
+      if (l.length === 1 && l[0].reponse === '(réponse libre : non détaillée)') {
+        const reps = parQL.get(q) || [];
+        return h('div', { class: 'panel' }, h('b', {}, q), h('p', { class: 'mut' }, `${l[0].nb} réponse(s) sur ${l[0].total} commande(s). Réponses (sans le nom du client ; voir l'onglet Clients pour retrouver qui a répondu quoi) :`),
+          reps.length ? h('div', { class: 'scroll', style: 'max-height:280px' }, h('ul', { style: 'margin:0;padding-left:18px' }, reps.map((r) => h('li', { style: 'margin-bottom:4px' }, r))))
+            : (errL ? h('p', { class: 'err' }, errL.message + ' (migration 37 passée ?)') : ''));
+      }
+      return h('div', { class: 'panel' }, h('b', {}, q), h('table', {}, l.map((r) => { const pct = r.total ? Math.round((100 * r.nb) / r.total) : 0;
+        return h('tr', {}, h('td', {}, r.reponse), h('td', { style: 'width:55%' }, h('div', { style: `background:#2e6e3e;height:14px;border-radius:4px;width:${Math.max(pct, 1)}%`, role: 'img', 'aria-label': pct + ' %' })), h('td', {}, `${r.nb} (${pct} %)`)); })));
+    }));
   };
-  const box = h('div', {}, h('h2', {}, 'Résultats du questionnaire'), h('p', { class: 'mut' }, 'Résultats anonymes, regroupés selon le type de question (choix, texte ou nombre) ; les réponses en texte libre ne sont pas détaillées ici.'), h('div', { class: 'bar' }, sel), out);
+  const box = h('div', {}, h('h2', {}, 'Résultats du questionnaire'), h('p', { class: 'mut' }, 'Résultats par campagne : un résumé anonyme pour les questions à choix ou en nombre, la liste des réponses pour le texte libre (sans le nom du client).'), h('div', { class: 'bar' }, sel), out);
   await charge(); return box;
 }
