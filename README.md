@@ -38,15 +38,6 @@ supabase/
 | `btsa2` | gestion des produits des catégories/secteurs qui lui sont attribués |
 | `btsa1` | élève : commandes, stock, caisse, retraits |
 
-## Publier une modification
-
-Le dépôt contient `.github/workflows/pages.yml` : à chaque `git push` sur `main`, le contenu de `docs/` est
-automatiquement publié sur le site.
-
-```bash
-git add -A && git commit -m "Message" && git push
-```
-
 ## Fonctionnement
 
 - **Boutique** : catalogue public, réservation en ligne (**sans paiement en ligne** — paiement et retrait sur
