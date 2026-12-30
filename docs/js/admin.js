@@ -539,7 +539,7 @@ async function clients(box) {
     { key: 'campagnes', label: 'Campagnes' }, { key: 'nb', label: 'Commandes', get: (c) => c.nb },
     estProf() && { key: 'act', label: '', sort: false, filter: false, render: (c) => h('button', { class: 'bad', onclick: () => effacer(c) }, 'Effacer') }].filter(Boolean);
   const sel = h('select', {}, h('option', { value: '' }, 'Toutes les campagnes'), ...annees.map((y) => h('option', { value: y }, 'Campagne ' + y + ' (sept. ' + (y - 1) + ' à août ' + y + ')')));
-  const bulk = estProf() && h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Effacer des clients en une fois'),
+  const bulk = estAdmin() && h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Effacer des clients en une fois'),
     h('p', { class: 'mut' }, 'Efface les commandes de la campagne choisie ET les clients qui n’ont plus aucune commande. Un client qui a aussi commandé pendant une autre campagne est conservé, avec ses autres commandes. Les stocks et l’historique des mouvements ne changent pas.'),
     h('div', { class: 'bar' }, sel, h('button', { class: 'bad', onclick: async () => {
       const lib = sel.value ? 'la campagne ' + sel.value : 'TOUTES les campagnes';
