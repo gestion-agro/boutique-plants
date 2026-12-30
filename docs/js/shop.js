@@ -22,9 +22,10 @@ const quand = (c) => dfr(c.date) + (c.heure_debut ? (c.heure_fin ? `, de ${hh(c.
 let cat = '', structNom = 'la boutique';
 sb.rpc('lire_structure').then(({ data }) => { if (data && data.nom) structNom = data.nom; });
 async function load() {
-  const { data, error } = await sb.from('produits').select('*').eq('actif', true).order('categorie').order('nom');
+  const { data, error } = await sb.from('produits').select('*').eq('actif', true);
   if (error) { document.getElementById('liste').append(h('p', { class: 'err' }, 'Chargement impossible : ' + error.message)); return; }
-  produits = data;
+  // tri alphabétique (accents correctement pris en compte) : catégorie, puis espèce, puis variété
+  produits = data.sort((a, b) => a.categorie.localeCompare(b.categorie, 'fr') || a.nom.localeCompare(b.nom, 'fr') || (a.variete || '').localeCompare(b.variete || '', 'fr'));
   try { ICON = Object.fromEntries((await chargerCategories()).map((c) => [c.nom.toLowerCase(), c.icone])); } catch {}
   try { QUESTIONS = (await sb.from('questions').select('id,libelle,type,options,obligatoire').eq('actif', true).order('ordre')).data || []; } catch { QUESTIONS = []; }
   const cats = [...new Set(produits.map((p) => p.categorie))];
