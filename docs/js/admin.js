@@ -6,6 +6,9 @@ const STUD = ['btsa1', 'btsa2', 'bachelor'];                       // rôles d'�
 const estBtsa2 = () => me.role === 'btsa2', estCatalogue = () => ['bachelor', 'prof', 'admin'].includes(me.role);   // catalogue = produits, catégories, questionnaire
 const peutEcrireProduits = () => estCatalogue() || estBtsa2();
 const BADGE_COUP_DE_COEUR = '♥ Coup de cœur';   // texte du bandeau rouge « coup de cœur » (case à cocher dans la fiche produit)
+// regroupe des champs de formulaire sous un petit intitulé discret, avec une ligne de séparation avant chaque
+// bloc (sauf le premier) : utilisé dans les longues fiches produit pour que la saisie reste lisible d'un coup d'œil
+const section = (titre, ...kids) => h('div', { class: 'form-sec' }, h('p', { class: 'form-sec-titre' }, titre), ...kids);
 let SECT = [], MES = [];   // secteurs (sous-catégories internes, invisibles dans la boutique) ; MES = droits du BTSA 2 connecté
 async function chargerSecteurs() { SECT = (await sb.from('secteurs').select('*').order('categorie').order('nom')).data || []; MES = estBtsa2() ? (await sb.rpc('mes_secteurs')).data || [] : []; }
 const peutProduit = (p) => !estBtsa2() || MES.some((m) => m.categorie === p.categorie && (m.secteur_id === null || m.secteur_id === p.secteur_id));
@@ -279,11 +282,16 @@ function editProduit(p) {
       if (error) throw error;
       if (toutes.checked) { const r2 = await sb.from('produits').update({ image_url: image }).eq('nom', p.nom); if (r2.error) throw r2.error; }
       dlg.close(); dlg.remove(); show(); } catch (x) { msg.textContent = x.message; save.disabled = false; } } },
-    h('h2', {}, 'Modifier le produit'), h('div', { class: 'cols' }, F('Espèce', nom), F('Variété', variete), F('Catégorie', cat), sec.lab, F('Prix TTC €', prix)),
-    h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, coupDeCoeur, '♥ Coup de cœur (bandeau sur la photo)'),
-    F('Description (Entrée = nouvelle ligne)', desc), F('Lien de la photo (URL) — vider pour retirer la photo', url), F('ou importer une nouvelle photo (remplace le lien)', file),
-    h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, toutes, `Utiliser cette photo pour toutes les variétés de « ${p.nom} »`),
-    p.image_url && h('img', { src: p.image_url, alt: '', style: 'max-height:90px;margin-top:6px;border-radius:8px' }), msg,
+    h('h2', { style: 'margin-top:0' }, 'Modifier le produit'),
+    section('Identification', h('div', { class: 'cols' }, F('Espèce', nom), F('Variété', variete))),
+    section('Catégorisation', F('Catégorie', cat), sec.lab),
+    section('Prix et mise en avant', h('div', { class: 'cols' }, F('Prix TTC €', prix),
+      h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, coupDeCoeur, '♥ Coup de cœur (bandeau sur la photo)'))),
+    section('Description', F('Entrée = nouvelle ligne', desc)),
+    section('Photo', F('Lien de la photo (URL) — vider pour retirer la photo', url), F('ou importer une nouvelle photo (remplace le lien)', file),
+      h('label', { style: 'flex-direction:row;align-items:center;gap:6px;margin-top:6px' }, toutes, `Utiliser cette photo pour toutes les variétés de « ${p.nom} »`),
+      p.image_url && h('img', { src: p.image_url, alt: '', style: 'max-height:90px;margin-top:8px;border-radius:8px;display:block' })),
+    msg,
     h('div', { class: 'bar', style: 'margin-top:10px' }, save, h('button', { type: 'button', onclick: () => { dlg.close(); dlg.remove(); } }, 'Annuler')));
   dlg.append(f); document.body.append(dlg); dlg.showModal();
 }
@@ -347,15 +355,19 @@ async function produitsView(box) {
     let url = d.image_url || null; try { if (file) url = await uploadPhoto(file); } catch (x) { return notif('Photo : ' + x.message, 'err'); }
     const { data, error } = await sb.from('produits').insert({ nom: d.nom, categorie: d.categorie, secteur_id: d.secteur || null, variete: d.variete || null, prix: +d.prix, description: d.description || null, image_url: url, badge: d.coup_de_coeur ? BADGE_COUP_DE_COEUR : null }).select().single();
     if (error) return notif(error.message, 'err'); if (+d.stock > 0) must(await sb.rpc('ajuster_stock', { p_produit: data.id, p_delta: +d.stock, p_motif: 'stock initial' })); show(); } },
-    h('div', { class: 'cols' },
-      h('label', {}, 'Espèce (ex. Tomate)', h('input', { name: 'nom', required: true })), h('label', {}, 'Variété (ex. Cœur de bœuf)', h('input', { name: 'variete' })),
-      h('label', {}, 'Catégorie', fcat, !estBtsa2() && h('small', { class: 'mut' }, 'Modifiable (renommer, ajouter, supprimer) dans « Catégories de produits » ci-dessous.')), fsec.lab,
+    section('Identification', h('div', { class: 'cols' },
+      h('label', {}, 'Espèce (ex. Tomate)', h('input', { name: 'nom', required: true })), h('label', {}, 'Variété (ex. Cœur de bœuf)', h('input', { name: 'variete' })))),
+    section('Catégorisation',
+      h('label', {}, 'Catégorie', fcat, !estBtsa2() && h('small', { class: 'mut' }, 'Modifiable (renommer, ajouter, supprimer) dans « Catégories de produits » ci-dessous.')), fsec.lab),
+    section('Prix, stock et mise en avant', h('div', { class: 'cols' },
       h('label', {}, 'Prix TTC €', h('input', { name: 'prix', type: 'number', step: '0.01', min: 0, required: true })),
-      h('label', {}, 'Stock initial', h('input', { name: 'stock', type: 'number', min: 0, value: 0 })),
-      h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, h('input', { type: 'checkbox', name: 'coup_de_coeur' }), '♥ Coup de cœur (bandeau sur la photo)'),
+      h('label', {}, 'Stock initial', h('input', { name: 'stock', type: 'number', min: 0, value: 0 }))),
+      h('label', { style: 'flex-direction:row;align-items:center;gap:6px;margin-top:6px' }, h('input', { type: 'checkbox', name: 'coup_de_coeur' }), '♥ Coup de cœur (bandeau sur la photo)')),
+    section('Description', h('label', {}, 'Entrée = nouvelle ligne', h('textarea', { name: 'description', rows: 4 }))),
+    section('Photo', h('div', { class: 'cols' },
       h('label', {}, 'Photo (importer depuis l\'appareil)', h('input', { name: 'photo', type: 'file', accept: 'image/*' })),
-      h('label', {}, 'ou lien de photo (URL)', h('input', { name: 'image_url', type: 'url' })),
-      h('label', { style: 'grid-column:1/-1' }, 'Description (Entrée = nouvelle ligne)', h('textarea', { name: 'description', rows: 4 }))), h('button', { class: 'pri' }, 'Ajouter'));
+      h('label', {}, 'ou lien de photo (URL)', h('input', { name: 'image_url', type: 'url' })))),
+    h('button', { class: 'pri', style: 'margin-top:14px' }, 'Ajouter'));
   const imp = h('input', { type: 'file', accept: '.xlsx,.csv', hidden: true, onchange: async (e) => {
     const file = e.target.files[0]; if (!file) return; e.target.value = '';
     let list; try { list = /\.xlsx$/i.test(file.name) ? await readXlsxRows(await file.arrayBuffer()) : parseCSV(await file.text()); } catch (x) { return notif('Fichier illisible : ' + x.message, 'err'); }

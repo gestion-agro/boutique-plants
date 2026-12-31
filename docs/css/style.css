@@ -74,6 +74,11 @@ label{display:flex;flex-direction:column;gap:3px;font-size:.9rem;font-weight:600
 #cartbtn{position:fixed;right:16px;bottom:16px;box-shadow:0 6px 20px #0005;border-radius:99px;padding:13px 20px;background:var(--gold);color:#2b1f00;border-color:var(--gold);z-index:6}
 #cartbtn:hover:not(:disabled){background:#f2b94f}
 dialog{border:none;border-radius:20px;max-width:580px;width:calc(100% - 24px);background:var(--card);color:var(--ink);box-shadow:0 20px 60px #0006;padding:20px}
+/* formulaires longs (fiche produit…) : on regroupe les champs par petits blocs avec un intitulé discret,
+   pour que l'œil repère tout de suite où s'arrête une idée et où commence la suivante */
+.form-sec+.form-sec{margin-top:16px;padding-top:16px;border-top:1px solid var(--bd)}
+.form-sec-titre{font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--mut);margin:0 0 8px}
+.form-sec>label+label,.form-sec>.cols+label{margin-top:8px}
 dialog::backdrop{background:#10200f99;backdrop-filter:blur(2px)}
 .low{color:var(--bad);font-weight:700}
 button:active{transform:scale(.94)}
