@@ -268,16 +268,18 @@ function editProduit(p) {
     prix = h('input', { type: 'number', step: '0.01', min: 0, value: p.prix }), sec = secteurChamp(cat, p.secteur_id),
     desc = h('textarea', { rows: 5 }), url = h('input', { type: 'url', value: p.image_url || '', placeholder: 'https://…' }),
     file = h('input', { type: 'file', accept: 'image/*' }),
+    badge = h('input', { value: p.badge || '', maxlength: 16, placeholder: 'ex. Coup de cœur' }),
     toutes = h('input', { type: 'checkbox' });
   desc.value = p.description || '';
   const save = h('button', { class: 'pri', type: 'submit' }, 'Enregistrer');
   const f = h('form', { onsubmit: async (e) => { e.preventDefault(); save.disabled = true; msg.textContent = '';
     try { let image = url.value.trim() || null; if (file.files[0]) image = await uploadPhoto(file.files[0]);
-      const { error } = await sb.from('produits').update({ nom: nom.value.trim(), variete: variete.value.trim() || null, categorie: cat.value, secteur_id: sec.sel.value || null, prix: +prix.value, description: desc.value.trim() || null, image_url: image }).eq('id', p.id);
+      const { error } = await sb.from('produits').update({ nom: nom.value.trim(), variete: variete.value.trim() || null, categorie: cat.value, secteur_id: sec.sel.value || null, prix: +prix.value, description: desc.value.trim() || null, image_url: image, badge: badge.value.trim() || null }).eq('id', p.id);
       if (error) throw error;
       if (toutes.checked) { const r2 = await sb.from('produits').update({ image_url: image }).eq('nom', p.nom); if (r2.error) throw r2.error; }
       dlg.close(); dlg.remove(); show(); } catch (x) { msg.textContent = x.message; save.disabled = false; } } },
     h('h2', {}, 'Modifier le produit'), h('div', { class: 'cols' }, F('Espèce', nom), F('Variété', variete), F('Catégorie', cat), sec.lab, F('Prix TTC €', prix)),
+    F('Bandeau sur la photo (optionnel, en plus du bandeau « Greffé » automatique)', badge),
     F('Description (Entrée = nouvelle ligne)', desc), F('Lien de la photo (URL) — vider pour retirer la photo', url), F('ou importer une nouvelle photo (remplace le lien)', file),
     h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, toutes, `Utiliser cette photo pour toutes les variétés de « ${p.nom} »`),
     p.image_url && h('img', { src: p.image_url, alt: '', style: 'max-height:90px;margin-top:6px;border-radius:8px' }), msg,
@@ -342,13 +344,14 @@ async function produitsView(box) {
   const fcat = h('select', { name: 'categorie' }, CATEGORIES.map((c) => h('option', {}, c))), fsec = secteurChamp(fcat, null);
   const f = h('form', { onsubmit: async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f)); const file = f.photo.files[0];
     let url = d.image_url || null; try { if (file) url = await uploadPhoto(file); } catch (x) { return notif('Photo : ' + x.message, 'err'); }
-    const { data, error } = await sb.from('produits').insert({ nom: d.nom, categorie: d.categorie, secteur_id: d.secteur || null, variete: d.variete || null, prix: +d.prix, description: d.description || null, image_url: url }).select().single();
+    const { data, error } = await sb.from('produits').insert({ nom: d.nom, categorie: d.categorie, secteur_id: d.secteur || null, variete: d.variete || null, prix: +d.prix, description: d.description || null, image_url: url, badge: d.badge || null }).select().single();
     if (error) return notif(error.message, 'err'); if (+d.stock > 0) must(await sb.rpc('ajuster_stock', { p_produit: data.id, p_delta: +d.stock, p_motif: 'stock initial' })); show(); } },
     h('div', { class: 'cols' },
       h('label', {}, 'Espèce (ex. Tomate)', h('input', { name: 'nom', required: true })), h('label', {}, 'Variété (ex. Cœur de bœuf)', h('input', { name: 'variete' })),
       h('label', {}, 'Catégorie', fcat, !estBtsa2() && h('small', { class: 'mut' }, 'Modifiable (renommer, ajouter, supprimer) dans « Catégories de produits » ci-dessous.')), fsec.lab,
       h('label', {}, 'Prix TTC €', h('input', { name: 'prix', type: 'number', step: '0.01', min: 0, required: true })),
       h('label', {}, 'Stock initial', h('input', { name: 'stock', type: 'number', min: 0, value: 0 })),
+      h('label', {}, 'Bandeau sur la photo (optionnel)', h('input', { name: 'badge', maxlength: 16, placeholder: 'ex. Coup de cœur' })),
       h('label', {}, 'Photo (importer depuis l\'appareil)', h('input', { name: 'photo', type: 'file', accept: 'image/*' })),
       h('label', {}, 'ou lien de photo (URL)', h('input', { name: 'image_url', type: 'url' })),
       h('label', { style: 'grid-column:1/-1' }, 'Description (Entrée = nouvelle ligne)', h('textarea', { name: 'description', rows: 4 }))), h('button', { class: 'pri' }, 'Ajouter'));

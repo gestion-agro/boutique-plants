@@ -1,6 +1,6 @@
 @font-face{font-family:"Caveat";src:url(fonts/caveat.woff2) format("woff2");font-weight:600;font-display:swap}
-:root{--bg:#f1f5ec;--card:#fffffc;--ink:#22301f;--mut:#667262;--ac:#2d6a44;--ac-d:#1d4a2f;--ac2:#e2eeda;--gold:#f2c14e;--tom:#c23b26;--rose:#b4467c;--bad:#b4402b;--bd:#dbe4d2;--sh:0 1px 2px #1d4a2f14,0 8px 22px #1d4a2f12;--r:14px;--hand:"Caveat","Segoe Print","Bradley Hand",cursive;--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
-@media(prefers-color-scheme:dark){:root{--on-ac:#0e2415;--bg:#111a14;--card:#1a251d;--ink:#eaf1e4;--mut:#9fb0a0;--ac:#6dbb7c;--ac-d:#173a22;--ac2:#243a2a;--gold:#f0b954;--tom:#ff8a73;--rose:#e58ab8;--bad:#ff8f7a;--bd:#2c3d30;--sh:0 1px 2px #0006,0 6px 18px #0004}}
+:root{--bg:#f1f5ec;--card:#fffffc;--ink:#22301f;--mut:#667262;--ac:#2d6a44;--ac-d:#1d4a2f;--ac2:#e2eeda;--gold:#f2c14e;--tom:#c23b26;--rose:#b4467c;--badge:#c0392b;--bad:#b4402b;--bd:#dbe4d2;--sh:0 1px 2px #1d4a2f14,0 8px 22px #1d4a2f12;--r:14px;--hand:"Caveat","Segoe Print","Bradley Hand",cursive;--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
+@media(prefers-color-scheme:dark){:root{--on-ac:#0e2415;--bg:#111a14;--card:#1a251d;--ink:#eaf1e4;--mut:#9fb0a0;--ac:#6dbb7c;--ac-d:#173a22;--ac2:#243a2a;--gold:#f0b954;--tom:#ff8a73;--rose:#e58ab8;--badge:#ff6e57;--bad:#ff8f7a;--bd:#2c3d30;--sh:0 1px 2px #0006,0 6px 18px #0004}}
 *{box-sizing:border-box}
 body{margin:0;font:16px/1.55 "Segoe UI",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;display:flex;flex-direction:column}
 h1,h2,h3{font-family:var(--serif);letter-spacing:-.01em}
@@ -23,14 +23,17 @@ header button{background:#ffffff1f;border-color:#fff5;color:#fff}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:6px;box-shadow:var(--sh)}
 .grid>.card{transition:transform .18s,box-shadow .18s}.grid>.card:hover{transform:translateY(-3px)}
-.card img{width:100%;height:150px;object-fit:cover;border-radius:12px;background:var(--ac2)}
-.ph{height:150px;border-radius:12px;background:linear-gradient(135deg,var(--ac2),#f3e9c9);display:grid;place-items:center;font-size:2.8rem}
-.imgwrap{position:relative;overflow:hidden}
-/* ruban diagonal en travers du coin de la photo, pour repérer les plants greffés au premier coup d'œil */
-.ribbon-greffe{position:absolute;top:16px;left:-38px;width:160px;z-index:1;
-  background:var(--gold);color:var(--ac-d);box-shadow:0 2px 6px #0004;transform:rotate(-45deg);
-  text-align:center;font-size:.86rem;font-weight:800;text-transform:uppercase;letter-spacing:.03em;
-  padding:6px 0;border-top:1px solid #fff5;border-bottom:1px solid #0001}
+.card img{width:100%;height:150px;object-fit:cover;background:var(--ac2)}
+.ph{height:150px;background:linear-gradient(135deg,var(--ac2),#f3e9c9);display:grid;place-items:center;font-size:2.8rem}
+/* un seul niveau d'arrondi (sur le cadre, pas sur la photo elle-même) : évite un liseré blanc entre les deux
+   arrondis quand un bandeau est posé dans le coin */
+.imgwrap{position:relative;overflow:hidden;border-radius:var(--r) var(--r) 0 0}
+/* bandeau diagonal en travers d'un coin de la photo (plant greffé, coup de cœur…) */
+.ruban{position:absolute;top:26px;width:150px;z-index:1;box-shadow:0 2px 6px #0004;
+  text-align:center;font-size:.68rem;font-weight:800;text-transform:uppercase;letter-spacing:.01em;white-space:nowrap;
+  padding:4px 0;border-top:1px solid #fff5;border-bottom:1px solid #0001}
+.ruban-g{left:-40px;transform:rotate(-45deg);background:var(--gold);color:var(--ac-d)}   /* coin gauche : greffé */
+.ruban-d{right:-40px;transform:rotate(45deg);background:var(--badge);color:#fff}         /* coin droit : bandeau libre (coup de cœur…) */
 .tag{font-size:.78rem;font-weight:700;background:var(--ac2);color:var(--ac);border-radius:99px;padding:2px 10px;align-self:flex-start}
 
 .price{font-weight:800;font-size:1.1rem;color:var(--ac)}.mut{color:var(--mut);font-size:.9rem}.err{color:var(--bad)}.ok{color:var(--ac)}
