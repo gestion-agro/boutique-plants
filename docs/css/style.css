@@ -12,6 +12,10 @@ header a{color:#fff;text-decoration:none;padding:6px 12px;border-radius:99px;bac
 header a:hover{background:#ffffff38}header>div{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 main{max-width:1180px;margin:0 auto;padding:20px 16px 90px;flex:1 0 auto;width:100%}
 .bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+/* la recherche reste accessible même en bas de la liste des plants : collée juste sous l'en-tête au défilement,
+   sur un fond uni (pas transparent) pour ne pas laisser les cartes défiler visiblement dessous ; reste discrète
+   (pas de grosse zone fixe) puisque seule cette barre est concernée, pas tout le bandeau d'accueil */
+.bar-recherche{position:sticky;top:61px;z-index:4;background:var(--bg);padding:8px 2px;margin:0 0 10px}
 input,select,textarea,button{font:inherit;padding:9px 12px;border:1.5px solid var(--bd);border-radius:12px;background:var(--card);color:var(--ink)}
 input:focus,select:focus,textarea:focus{outline:3px solid #e9a93b66;border-color:var(--gold)}
 input[type=search]{flex:1;min-width:200px}
@@ -33,7 +37,12 @@ header button{background:#ffffff1f;border-color:#fff5;color:#fff}
   text-align:center;font-size:.64rem;font-weight:800;text-transform:uppercase;letter-spacing:.01em;white-space:nowrap;
   padding:4px 0;border-top:1px solid #fff5;border-bottom:1px solid #0001}
 .ruban-g{left:-40px;transform:rotate(-45deg);background:var(--gold);color:var(--ac-d)}   /* coin gauche : greffé */
-.ruban-d{right:-40px;transform:rotate(45deg);background:var(--badge);color:#fff}         /* coin droit : bandeau libre (coup de cœur…) */
+/* pastille festonnée façon autocollant, coin droit : coup de cœur */
+.coeur-sticker{position:absolute;top:-10px;right:-10px;width:62px;height:62px;z-index:2;transform:rotate(12deg);filter:drop-shadow(0 3px 4px #0005)}
+.coeur-sticker svg{width:100%;height:100%;fill:var(--badge)}
+.coeur-txt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  color:#fff;font-weight:800;font-size:.56rem;line-height:1.15;text-transform:uppercase;letter-spacing:.01em;text-align:center}
+.coeur-ic{font-size:1rem;line-height:1;margin-bottom:1px}
 .tag{font-size:.78rem;font-weight:700;background:var(--ac2);color:var(--ac);border-radius:99px;padding:2px 10px;align-self:flex-start}
 
 .price{font-weight:800;font-size:1.1rem;color:var(--ac)}.mut{color:var(--mut);font-size:.9rem}.err{color:var(--bad)}.ok{color:var(--ac)}
@@ -106,21 +115,21 @@ footer{color:var(--mut);font-size:.9rem}
 .prepbanner{background:var(--gold);color:#2b1f00;border-radius:12px;padding:10px 14px;margin-bottom:14px;font-weight:600}
 .prep-warn{background:#e9a93b2e}
 /* ===== boutique : accueil humain ===== */
-.hero{display:grid;grid-template-columns:1.25fr .75fr;gap:28px;align-items:center;padding:18px 4px 26px}
+.hero{display:grid;grid-template-columns:1.25fr .75fr;gap:20px;align-items:center;padding:12px 4px 14px}
 /* logo officiel AB (agriculture biologique), sur fond blanc pour qu'il ressorte sur le vert */
 .bio-logo{height:30px;width:auto;flex:none;background:#fff;border-radius:6px;padding:3px 5px;box-shadow:0 1px 3px #0003}
 .bio-logo.corner{height:26px;padding:0;background:none;box-shadow:none}
 .header-right{display:flex;align-items:center;gap:14px}
-.bio-banner{display:flex;align-items:center;gap:10px;background:var(--ac2);color:var(--ac-d);font-weight:700;font-size:.95rem;padding:9px 16px;border-radius:10px;margin:0 0 14px;border:1px solid var(--bd)}
-.hero h2{font-size:clamp(1.9rem,5vw,3rem);line-height:1.08;margin:0 0 12px;max-width:16em}
-.hero .lead{font-size:1.08rem;color:var(--mut);max-width:34em;margin:0 0 18px}
-.hero svg{width:100%;max-width:300px;justify-self:center;height:auto}
-.steps{list-style:none;margin:0;padding:0;display:flex;gap:10px;flex-wrap:wrap;counter-reset:s}
-.steps li{counter-increment:s;display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--bd);border-radius:99px;padding:5px 14px 5px 6px;font-size:.92rem}
-.steps li::before{content:counter(s);display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--ac);color:var(--on-ac,#fff);font-weight:700;font-size:.82rem}
-.mot{display:flex;gap:14px;align-items:flex-start;background:#fff7d6;color:#3b3210;border-radius:6px;padding:14px 18px;margin:0 0 26px;max-width:640px;transform:rotate(-.6deg);box-shadow:0 6px 16px #3b321020;border-top:10px solid #f2c14e55}
-.mot .em{font-size:2rem;line-height:1}.mot>div{flex:1}.mot p{margin:0;font-family:var(--hand);font-weight:600;font-size:1.4rem;line-height:1.3;white-space:pre-line}
-.mot small{display:block;margin-top:4px;font-family:var(--hand);font-weight:600;font-size:1.15rem;opacity:.7}
+.bio-banner{display:flex;align-items:center;gap:10px;background:var(--ac2);color:var(--ac-d);font-weight:700;font-size:.9rem;padding:6px 14px;border-radius:10px;margin:0 0 10px;border:1px solid var(--bd)}
+.hero h2{font-size:clamp(1.5rem,3.6vw,2.2rem);line-height:1.1;margin:0 0 8px;max-width:16em}
+.hero .lead{font-size:.96rem;color:var(--mut);max-width:34em;margin:0 0 12px}
+.hero svg{width:100%;max-width:150px;justify-self:center;height:auto}
+.steps{list-style:none;margin:0;padding:0;display:flex;gap:8px;flex-wrap:wrap;counter-reset:s}
+.steps li{counter-increment:s;display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--bd);border-radius:99px;padding:3px 12px 3px 5px;font-size:.84rem}
+.steps li::before{content:counter(s);display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--ac);color:var(--on-ac,#fff);font-weight:700;font-size:.76rem}
+.mot{display:flex;gap:10px;align-items:flex-start;background:#fff7d6;color:#3b3210;border-radius:6px;padding:8px 14px;margin:0 0 12px;max-width:640px;transform:rotate(-.6deg);box-shadow:0 4px 10px #3b321020;border-top:6px solid #f2c14e55}
+.mot .em{font-size:1.4rem;line-height:1}.mot>div{flex:1}.mot p{margin:0;font-family:var(--hand);font-weight:600;font-size:1.15rem;line-height:1.25;white-space:pre-line}
+.mot small{display:block;margin-top:2px;font-family:var(--hand);font-weight:600;font-size:1rem;opacity:.7}
 .mot textarea{width:100%;font-family:var(--hand);font-weight:600;font-size:1.3rem;background:#fffbe8;color:#3b3210;border-color:#e0cf86}.mot input{width:100%;margin-top:6px;background:#fffbe8;color:#3b3210;border-color:#e0cf86}
 .mot .acts{display:flex;gap:8px;margin-top:8px;align-items:center}.mot .acts .err{font-size:.88rem}.mot .edit{margin-top:8px;font-size:.85rem;padding:4px 12px;border-radius:99px;background:#ffffffaa;color:#3b3210}
 @media(prefers-color-scheme:dark){.mot{background:#3a3418;color:#fbf0c4}}
@@ -148,7 +157,7 @@ footer{color:var(--mut);font-size:.9rem}
 footer{border-top:1px solid var(--bd);margin-top:20px}
 #cartbtn{background:var(--tom);color:var(--on-ac,#fff);border-color:var(--tom)}#cartbtn:hover:not(:disabled){background:#bd3a26}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-@media(max-width:700px){.hero{grid-template-columns:1fr}.hero svg{max-width:180px;order:-1;justify-self:start}}
+@media(max-width:700px){.hero{grid-template-columns:1fr}.hero svg{max-width:100px;order:-1;justify-self:start}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .vp{background:var(--ac);color:var(--on-ac,#fff);border-radius:12px;padding:12px 16px;margin:0 0 18px}.vp b{margin-right:6px}.vp.off{background:var(--gold);color:#2b1f00}
 
@@ -159,7 +168,10 @@ footer{border-top:1px solid var(--bd);margin-top:20px}
 /* ===== téléphone : lisibilité ===== */
 .ftoggle{display:none}
 @media(max-width:700px){
-  html,body{overflow-x:hidden}
+  /* overflow-x seul sur <html> empêche position:sticky de fonctionner pour TOUT le site en mobile (la barre
+     de recherche et l'en-tête ne restaient plus collés au défilement) ; sur <body> seul, ça suffit à bloquer
+     le débordement horizontal sans casser le sticky */
+  body{overflow-x:hidden}
   main{padding:14px 12px 100px}
   header{padding:8px 12px;gap:8px}header h1{font-size:1.1rem}
   header>div{gap:6px}header a,header button{padding:9px 14px;min-height:40px;font-size:.95rem}
