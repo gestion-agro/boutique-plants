@@ -3,7 +3,7 @@
 Site de vente de plants (production des élèves) avec réservation en ligne, et espace « Lycée » pour gérer le
 catalogue, le stock, les commandes, la caisse, les comptes et le suivi.
 
-Site public : https://gestion-agro.github.io/plants-shop/
+Site public : https://gestion-agro.github.io/boutique-plants/
 
 ## Arborescence du dépôt
 
