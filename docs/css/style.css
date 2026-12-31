@@ -33,16 +33,14 @@ header button{background:#ffffff1f;border-color:#fff5;color:#fff}
    arrondis quand un bandeau est posé dans le coin */
 .imgwrap{position:relative;overflow:hidden;border-radius:var(--r) var(--r) 0 0}
 /* bandeau diagonal en travers d'un coin de la photo (plant greffé, coup de cœur…) */
-.ruban{position:absolute;top:26px;width:150px;z-index:1;box-shadow:0 2px 6px #0004;
-  text-align:center;font-size:.64rem;font-weight:800;text-transform:uppercase;letter-spacing:.01em;white-space:nowrap;
-  padding:4px 0;border-top:1px solid #fff5;border-bottom:1px solid #0001}
-.ruban-g{left:-40px;transform:rotate(-45deg);background:var(--gold);color:var(--ac-d)}   /* coin gauche : greffé */
-/* pastille festonnée façon autocollant, coin droit : coup de cœur */
-.coeur-sticker{position:absolute;top:-10px;right:-10px;width:62px;height:62px;z-index:2;transform:rotate(12deg);filter:drop-shadow(0 3px 4px #0005)}
-.coeur-sticker svg{width:100%;height:100%;fill:var(--badge)}
-.coeur-txt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
-  color:#fff;font-weight:800;font-size:.56rem;line-height:1.15;text-transform:uppercase;letter-spacing:.01em;text-align:center}
-.coeur-ic{font-size:1rem;line-height:1;margin-bottom:1px}
+/* pastilles festonnées façon autocollant, dans les coins de la photo (plant greffé à gauche, coup de cœur à droite) */
+.sticker{position:absolute;top:-10px;width:60px;height:60px;z-index:2;filter:drop-shadow(0 3px 4px #0005)}
+.sticker svg{width:100%;height:100%}
+.sticker-txt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  font-weight:800;font-size:.56rem;line-height:1.15;text-transform:uppercase;letter-spacing:.01em;text-align:center}
+.sticker-ic{font-size:1rem;line-height:1;margin-bottom:1px}
+.sticker-g{left:-10px;transform:rotate(-12deg)}.sticker-g svg{fill:var(--gold)}.sticker-g .sticker-txt{color:var(--ac-d)}   /* coin gauche : greffé */
+.sticker-d{right:-10px;transform:rotate(12deg)}.sticker-d svg{fill:var(--badge)}.sticker-d .sticker-txt{color:#fff}        /* coin droit : coup de cœur */
 .tag{font-size:.78rem;font-weight:700;background:var(--ac2);color:var(--ac);border-radius:99px;padding:2px 10px;align-self:flex-start}
 
 .price{font-weight:800;font-size:1.1rem;color:var(--ac)}.mut{color:var(--mut);font-size:.9rem}.err{color:var(--bad)}.ok{color:var(--ac)}

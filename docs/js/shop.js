@@ -1,7 +1,8 @@
-// Pastille festonnée « coup de cœur » (SVG construit via innerHTML car h() ne sait pas créer d'éléments SVG,
-// qui ont besoin de createElementNS — un path figé en forme de cercle à bords arrondis façon autocollant).
-const COEUR_SVG = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M 86.00 50.00 Q 93.47 61.65 81.18 68.00 Q 81.82 81.82 68.00 81.18 Q 61.65 93.47 50.00 86.00 Q 38.35 93.47 32.00 81.18 Q 18.18 81.82 18.82 68.00 Q 6.53 61.65 14.00 50.00 Q 6.53 38.35 18.82 32.00 Q 18.18 18.18 32.00 18.82 Q 38.35 6.53 50.00 14.00 Q 61.65 6.53 68.00 18.82 Q 81.82 18.18 81.18 32.00 Q 93.47 38.35 86.00 50.00 Z"/></svg><div class="coeur-txt"><span class="coeur-ic">♥</span>Coup de<br>Cœur</div>';
-const coeurSticker = () => { const d = document.createElement('div'); d.className = 'coeur-sticker'; d.innerHTML = COEUR_SVG; return d; };
+// Pastilles festonnées façon autocollant (greffé, coup de cœur…) : SVG construit via innerHTML car h() ne sait
+// pas créer d'éléments SVG, qui ont besoin de createElementNS — un path figé en forme de cercle à bords arrondis.
+const STICKER_PATH = '<path d="M 86.00 50.00 Q 93.47 61.65 81.18 68.00 Q 81.82 81.82 68.00 81.18 Q 61.65 93.47 50.00 86.00 Q 38.35 93.47 32.00 81.18 Q 18.18 81.82 18.82 68.00 Q 6.53 61.65 14.00 50.00 Q 6.53 38.35 18.82 32.00 Q 18.18 18.18 32.00 18.82 Q 38.35 6.53 50.00 14.00 Q 61.65 6.53 68.00 18.82 Q 81.82 18.18 81.18 32.00 Q 93.47 38.35 86.00 50.00 Z"/>';
+const sticker = (cote, icone, texte) => { const d = document.createElement('div'); d.className = 'sticker ' + cote;
+  d.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true">${STICKER_PATH}</svg><div class="sticker-txt"><span class="sticker-ic">${icone}</span>${texte}</div>`; return d; };
 
 // Mode maintenance : si activé (onglet Structure, ou directement en base), on recouvre toute la page d'un message
 // et on arrête là (pas de chargement des produits/créneaux). Le serveur refuse de toute façon toute commande
@@ -53,8 +54,8 @@ function render() {
     box.append(h('div', { class: 'card', 'data-cat': p.categorie.toLowerCase() },
       h('div', { class: 'imgwrap' },
         p.image_url ? h('img', { src: p.image_url, alt: p.nom, loading: 'lazy', onerror: (e) => e.target.replaceWith(h('div', { class: 'ph' }, ic)) }) : h('div', { class: 'ph' }, ic),
-        greffe && h('span', { class: 'ruban ruban-g' }, 'Greffé'),
-        p.badge && coeurSticker()),
+        greffe && sticker('sticker-g', '🌿', 'Greffé'),
+        p.badge && sticker('sticker-d', '♥', 'Coup de<br>Cœur')),
       h('div', { class: 'body' },
         h('span', { class: 'tag' }, p.categorie),
         h('span', { class: 'nom' }, p.nom),
